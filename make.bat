@@ -97,12 +97,14 @@ EXIT /B 0
     :: - Copies updated workflows
     xcopy /q/i/y/s "../../../.github" ".github"
     git init --initial-branch=main && git remote add origin https://github.com/wakamiti/%CUR_DIR% && git add -A && git -c user.name=act -c user.email=act@example.com commit -q -m workflows && git tag -f v1
+    :: - act resolves composite actions in a cache dir named after their path
+    cd ..
+    xcopy /q/i/y/s/e "wakamiti-%CUR_DIR%@v1" "wakamiti-%CUR_DIR%-.github-actions-setup-maven@v1"
 EXIT /B 0
 
 
 :check
     ::
-
     docker inspect --format="{{.State.Health.Status}}" act | findstr /C:"healthy" >nul
     if errorlevel 1 (
         timeout /t 2 >nul
@@ -110,10 +112,10 @@ EXIT /B 0
     )
     docker inspect --format="{{.State.Health.Status}}" act | findstr /C:"unhealthy" >nul
     if not errorlevel 1 (
-        echo Error: act is unhealthy.
+        echo ❌ Error: act is unhealthy.
         EXIT /B 1
     )
     timeout /t 1 >nul
-    echo act container installed
+    echo ✅ act container installed
 
 EXIT /B 0

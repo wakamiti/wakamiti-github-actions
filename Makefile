@@ -57,10 +57,12 @@ workflows:
 		(git remote add origin https://github.com/wakamiti/$(CUR_DIR) || true) && \
 		git add -A && \
 		(git -c user.name=act -c user.email=act@example.com commit -q -m workflows || true) && \
-		git tag -f v1
+		git tag -f v1 && \
+		cd .. && \
+		rm -rf "wakamiti-$(CUR_DIR)-.github-actions-setup-maven@v1" && \
+		cp -R "wakamiti-$(CUR_DIR)@v1" "wakamiti-$(CUR_DIR)-.github-actions-setup-maven@v1"
 
 check:
-	@echo "⏳ Esperando a que act esté sano..."
 	@while [ "$$(docker inspect --format='{{.State.Health.Status}}' $(ACT_CONTAINER))" != "healthy" ]; do \
 		sleep 2; \
 		if [ "$$(docker inspect --format='{{.State.Health.Status}}' $(ACT_CONTAINER))" = "unhealthy" ]; then \
