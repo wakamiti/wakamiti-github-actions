@@ -24,6 +24,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
     env:
       CHANGELOG: ${{ inputs.changelog }}
       VERSION: ${{ inputs.version }}
