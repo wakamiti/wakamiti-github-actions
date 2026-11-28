@@ -8,8 +8,17 @@ on:
       - '.github/**'
 
 jobs:
+  # Only publish when a release/hotfix PR has actually been merged into main
+  # (or when run manually from main). All other jobs depend on this one, so
+  # they are skipped as well.
   config_maven:
     name: Maven Configuration
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'pull_request'
+          && github.event.pull_request.merged == true
+          && (startsWith(github.event.pull_request.head.ref, 'release/')
+              || startsWith(github.event.pull_request.head.ref, 'hotfix/')))
     uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
     secrets: inherit
   validate_code:
