@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: jetersen/ghaction.file.sync@v1
+      - uses: jetersen/ghaction.file.sync@70a550c4e88b4b17bcab177b296bffb625e68cf8 # v1.0.0
         with:
           appId: ${{ secrets.APP_ID }}
           privateKey: ${{ secrets.APP_KEY }}
