@@ -13,6 +13,7 @@ jobs:
       packages: write
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PACKAGES_URL: ${{ vars.PACKAGES_URL }}
     steps:
 
       # Checks out the repository code.
