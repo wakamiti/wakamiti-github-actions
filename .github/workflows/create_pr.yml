@@ -37,10 +37,25 @@ jobs:
       BASE: ${{ inputs.base }}
       HEAD: ${{ inputs.head }}
       CHANGELOG: ${{ inputs.changelog }}
+      APP_ID: ${{ secrets.APP_ID }}
     steps:
 
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured) to
+      # create the pull request and request the team reviewers. Falls back to
+      # the deprecated API_TOKEN secret.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+          permission-members: read
+
       # Checks out the repository code to read the changelog.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head }}
 
@@ -57,7 +72,7 @@ jobs:
       - name: create pull request
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.API_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.API_TOKEN }}
           ORG: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
           TEAM: 'reviewers'

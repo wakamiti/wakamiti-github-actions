@@ -24,13 +24,27 @@ jobs:
       contents: write
       packages: read
     env:
+      APP_ID: ${{ secrets.APP_ID }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured) so that
+      # the pushed branch triggers the downstream workflows. Pushes made with
+      # the default GITHUB_TOKEN never trigger workflows.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: write
 
       # Checks out the repository code using the main branch
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          token: ${{ steps.app.outputs.token || github.token }}
 
       # Sets up JDK, Maven caches and Maven settings.
       - name: Set up Maven
