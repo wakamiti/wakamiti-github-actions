@@ -1,0 +1,120 @@
+#
+# Sets up the build environment shared by all Wakamiti workflows: JDK, Maven
+# dependency cache, Maven settings (GitHub Packages repository and credentials)
+# and, optionally, the JRI and Go binary caches.
+#
+# The repository must be checked out before using this action, since the Maven
+# cache key is computed from the pom files.
+#
+# The GITHUB_TOKEN environment variable must be set in the job when the build
+# needs to read from GitHub Packages (credentials are read from the env).
+#
+name: Setup Maven
+description: Set up JDK, Maven caches and Maven settings for Wakamiti builds.
+
+inputs:
+  java-version:
+    description: The JDK version to install.
+    default: '25'
+
+  packages-url:
+    description: >-
+      URL of the GitHub Packages Maven repository (vars.PACKAGES_URL). If empty,
+      only the credentials are configured.
+    default: ''
+
+  native-caches:
+    description: Whether to cache the JRI and Go binaries ('true' or 'false').
+    default: 'false'
+
+  # Pass-through to actions/setup-java, e.g. to deploy to Maven Central.
+  server-id:
+    description: ID of the distributionManagement repository.
+    default: github
+  server-username-env-var:
+    description: Env var holding the repository username.
+    default: GITHUB_ACTOR
+  server-password-env-var:
+    description: Env var holding the repository password or token.
+    default: GITHUB_TOKEN
+  gpg-private-key:
+    description: GPG private key to import (for signing artifacts).
+    default: ''
+  gpg-passphrase-env-var:
+    description: Env var holding the GPG key passphrase.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+
+    # Installs the JDK, generates ~/.m2/settings.xml with the credentials and
+    # caches ~/.m2/repository (keyed on the pom files).
+    - name: Set up JDK
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+        cache: maven
+        server-id: ${{ inputs.server-id }}
+        server-username-env-var: ${{ inputs.server-username-env-var }}
+        server-password-env-var: ${{ inputs.server-password-env-var }}
+        gpg-private-key: ${{ inputs.gpg-private-key }}
+        gpg-passphrase-env-var: ${{ inputs.gpg-passphrase-env-var }}
+
+    # Writes a global settings file with the GitHub Packages server and the
+    # wakamiti repository profile, and makes Maven use it (MAVEN_ARGS requires
+    # Maven 3.9+). It is merged with the user settings generated above, so the
+    # deploy credentials of other servers are preserved.
+    - name: Configure Maven repositories
+      shell: bash
+      env:
+        PACKAGES_URL: ${{ inputs.packages-url }}
+      run: |
+        settings="${RUNNER_TEMP//\\//}/wakamiti-settings.xml"
+        url=${PACKAGES_URL//&/&amp;}
+        {
+          echo '<settings>'
+          echo '  <servers><server>'
+          echo '    <id>github</id>'
+          echo '    <username>${env.GITHUB_ACTOR}</username>'
+          echo '    <password>${env.GITHUB_TOKEN}</password>'
+          echo '  </server></servers>'
+          if [[ -n "$url" ]]; then
+            echo '  <profiles><profile>'
+            echo '    <id>wakamiti</id>'
+            echo "    <repositories><repository><id>github</id><url>${url}/*</url>"
+            echo '      <snapshots><enabled>true</enabled></snapshots></repository></repositories>'
+            echo "    <pluginRepositories><pluginRepository><id>github</id><url>${url}/*</url>"
+            echo '      <snapshots><enabled>true</enabled></snapshots></pluginRepository></pluginRepositories>'
+            echo '  </profile></profiles>'
+            echo '  <activeProfiles><activeProfile>wakamiti</activeProfile></activeProfiles>'
+          fi
+          echo '</settings>'
+        } > "$settings"
+        echo "MAVEN_ARGS=${MAVEN_ARGS:+$MAVEN_ARGS }-gs $settings" >> "$GITHUB_ENV"
+
+    # Calculates hash of wakamiti-parent pom from local maven repo.
+    - name: Calculate Parent POM Hash
+      id: parent-hash
+      if: ${{ inputs.native-caches == 'true' && hashFiles('**/src/**') != '' }}
+      shell: bash
+      run: |
+        HASH=$(find ~/.m2/repository -name "wakamiti-parent-*.pom" -type f -exec sha256sum {} + 2>/dev/null | awk '{print $1}' | sort | sha256sum | awk '{print $1}')
+        echo "hash=${HASH:-initial}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Java JRI
+      if: ${{ inputs.native-caches == 'true' && hashFiles('**/src/**') != '' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: '**/.jri*'
+        key: ${{ runner.os }}-jri-${{ steps.parent-hash.outputs.hash }}
+        restore-keys: ${{ runner.os }}-jri-
+
+    - name: Cache Go binaries
+      if: ${{ inputs.native-caches == 'true' && hashFiles('**/src/**') != '' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: '**/.go/go*'
+        key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod') }}
+        restore-keys: ${{ runner.os }}-go-
