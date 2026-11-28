@@ -98,34 +98,37 @@ jobs:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_SECRET_KEY_PASSWORD }}
         run: ./mvnw deploy -Prelease -DskipTests
 
-      # Extracts release data from the changelog and prepares the release body.
+      # Extracts release data from the changelog and writes the release body to
+      # a file (never interpolated into shell code).
       - name: Recovery release data
         run: |
-          tag="v${{ env.VERSION }}"
+          tag="v${VERSION}"
           prev_tag=$(git describe --tags --abbrev=0 || echo "")
-          body=$(sed -n "/^## \[${{ env.VERSION }}\]/,/^## \[/p" ${{ env.CHANGELOG }} | \
-            sed '/^## \[/d' | sed ':a;N;$!ba;s/\n/\\n/g')
-          if [ -n "$prev_tag" ]; then 
-            compare="https://github.com/${{ github.repository }}/compare/$prev_tag...$tag"
-            body="$body\\n\\n---\\n[Full Changelog]($compare)\\n"
-          fi
-          echo "TAG=$tag" >> $GITHUB_ENV
-          echo "BODY=$body" >> $GITHUB_ENV
+          {
+            sed -n "/^## \[${VERSION}\]/,/^## \[/p" "$CHANGELOG" | sed '/^## \[/d'
+            if [ -n "$prev_tag" ]; then
+              printf '\n---\n[Full Changelog](https://github.com/%s/compare/%s...%s)\n' \
+                "$GITHUB_REPOSITORY" "$prev_tag" "$tag"
+            fi
+          } > "$RUNNER_TEMP/release-body.md"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
 
       # Creates a Git tag, pushes it, creates a GitHub release, and uploads artifacts.
       - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git tag ${{ env.TAG }}
-          git push origin ${{ env.TAG }}
-          upload_url=$(gh api repos/${{ github.repository }}/releases \
+          git tag "$TAG"
+          git push origin "$TAG"
+          upload_url=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
             -X POST \
-            -f tag_name="${{ env.TAG }}" \
-            -f name="${{ env.VERSION }}" \
-            -f body="${{ env.BODY }}" \
-            -f draft=false \
-            -f prerelease=false \
+            -f tag_name="$TAG" \
+            -f name="$VERSION" \
+            -F body=@"$RUNNER_TEMP/release-body.md" \
+            -F draft=false \
+            -F prerelease=false \
             --jq '.upload_url' | sed 's/{?name,label}//') || exit 1
-          shopt -s globstar
+          shopt -s globstar nullglob
           for file in target/central-staging/**/*.jar target/central-staging/**/*.pom; do
             gh api "$upload_url?name=$(basename "$file")" \
               -H "Content-Type: $(file --mime-type -b "$file")" \
