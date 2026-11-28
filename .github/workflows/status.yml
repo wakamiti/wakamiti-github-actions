@@ -44,12 +44,12 @@ jobs:
         with:
           ref: '${{ inputs.branch }}'
 
-      # Sets up Java Development Kit (JDK) version 26
+      # Sets up Java Development Kit (JDK) version 25
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
-          java-version: '26'
+          java-version: '25'
           cache: 'maven'
 
       # Caches Maven settings file to avoid re-downloading it.
