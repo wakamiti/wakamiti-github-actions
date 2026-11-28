@@ -11,19 +11,14 @@ on:
       - '**/package-lock.json'
       - '**/yarn.lock'
 jobs:
-  config_maven:
-    name: Maven Configuration
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
   validate_code:
     name: Validate Code
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@main
-    needs: config_maven
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
     with:
       analyze: false
     secrets: inherit
   build:
     name: Deploy
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/snapshot.yml@main
-    needs: [config_maven, validate_code]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/snapshot.yml@v1
+    needs: [validate_code]
     secrets: inherit

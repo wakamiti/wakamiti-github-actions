@@ -148,6 +148,41 @@ asegurando consistencia y eficiencia a través de los repositorios.
 (*): cacheable
 
 
+## Uso y versionado
+
+Los repositorios consumidores deben referenciar los workflows por **tag mayor**, nunca por rama:
+
+```yaml
+uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
+```
+
+- Los cambios compatibles se publican moviendo el tag `v1` (y creando `v1.x.y`). Los cambios que rompen la
+  compatibilidad van a `v2`.
+- Para publicar una versión (tras mergear a `main`):
+  ```shell
+  git tag -f v1 && git tag v1.x.y && git push -f origin v1 v1.x.y
+  ```
+- Los workflows reutilizables usan la composite action `.github/actions/setup-maven` (JDK, caché de Maven,
+  `settings.xml` y cachés de JRI/Go). Se referencia también por `@v1`, así que un cambio en ella no se aplica hasta
+  mover el tag.
+- Las actions de terceros están fijadas por SHA (con el tag como comentario); Dependabot propone las actualizaciones.
+- Requiere Maven 3.9+ (el `settings.xml` de GitHub Packages se inyecta mediante `MAVEN_ARGS`).
+
+### Secretos y variables
+
+| Nombre | Tipo | Uso |
+|---|---|---|
+| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar ramas `release`/`hotfix` y crear el pull request. |
+| `API_TOKEN` | secret | *Deprecado*. Sustituto del token de la App al crear el PR. |
+| `SONAR_TOKEN`, `CENTRAL_USER`, `CENTRAL_PASSWORD`, `GPG_SECRET_KEY`, `GPG_SECRET_KEY_PASSWORD` | secret | Análisis y despliegue. |
+| `PACKAGES_URL`, `SONAR_HOST_URL` | variable | URL del repositorio de GitHub Packages y de SonarQube. |
+
+La App (la misma que usa `sync-workflows`) debe estar instalada en los repositorios y tener permisos de
+*Contents* (lectura y escritura), *Pull requests* (lectura y escritura) y *Members* de la organización (lectura).
+Sin `APP_ID`, `init_release` e `init_hotfix` usan `GITHUB_TOKEN`, cuyos pushes **no** disparan el workflow de crear
+PR, y `create_pr` recurre a `API_TOKEN`.
+
+
 ## Pruebas
 
 Para ejecutar pruebas de las GitHub Actions localmente, se utiliza la herramienta [act](https://github.com/nektos/act). 

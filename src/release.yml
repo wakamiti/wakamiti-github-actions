@@ -18,14 +18,9 @@ on:
       - release/**
       - hotfix/**
 jobs:
-  config_maven:
-    name: Maven Configuration
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
   status:
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@v1
     secrets: inherit
-    needs: [config_maven]
     with:
       branch: ${{ github.event_name == 'workflow_dispatch' 
         && format('{0}/{1}', github.event.inputs.type, 
@@ -34,7 +29,7 @@ jobs:
         || github.ref_name }}
   pr:
     name: Pull Request
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/create_pr.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/create_pr.yml@v1
     secrets: inherit
     needs: [ status ]
     with:

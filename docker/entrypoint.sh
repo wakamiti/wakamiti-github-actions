@@ -26,16 +26,18 @@ cache_repo() {
   fi
 
   echo "Caching $repo $branch..."
-  git clone --branch "$branch" "git@github.com:$repo.git" "$repo_dir"
-  cd "$repo_dir" && git remote set-url origin "https://github.com/${repo}"
+  git clone "git@github.com:$repo.git" "$repo_dir"
+  # The ref may be a branch, a tag or a commit SHA
+  cd "$repo_dir" && git checkout -q "$branch" && git remote set-url origin "https://github.com/${repo}"
   echo "Cached $repo $branch"
 }
 
 # Extract repositories from workflow files and cache them in parallel
 echo "Caching GitHub Actions repositories..."
 export -f cache_repo
-grep -rho "uses: *.*" /workflow/.github/workflows/*.yml \
+grep -rho "uses: *.*" /workflow/.github/workflows/*.yml /workflow/.github/actions/*/action.yml \
   | awk -F'uses:' '{gsub(/^ +| +$/, "", $2); print $2}' \
+  | sed 's/ *#.*//' \
   | grep -v "^${DIR_NAME}" \
   | grep -v '^$' \
   | sort -u \
