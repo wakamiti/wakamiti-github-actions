@@ -91,12 +91,12 @@ EXIT /B 0
     :: Updates GitHub Actions workflows
 
     :: - Creates temporary directory
-    mkdir "target\caches\wakamiti-%CUR_DIR%@main" >nul
-    cd "target\caches\wakamiti-%CUR_DIR%@main"
+    mkdir "target\caches\wakamiti-%CUR_DIR%@v1" >nul
+    cd "target\caches\wakamiti-%CUR_DIR%@v1"
     del /q *.*
     :: - Copies updated workflows
     xcopy /q/i/y/s "../../../.github" ".github"
-    git init --initial-branch=main && git remote add origin https://github.com/wakamiti/%CUR_DIR%
+    git init --initial-branch=main && git remote add origin https://github.com/wakamiti/%CUR_DIR% && git add -A && git -c user.name=act -c user.email=act@example.com commit -q -m workflows && git tag -f v1
 EXIT /B 0
 
 

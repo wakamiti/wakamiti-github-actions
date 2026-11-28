@@ -11,33 +11,28 @@ jobs:
   # Only publish when a release/hotfix PR has actually been merged into main
   # (or when run manually from main). All other jobs depend on this one, so
   # they are skipped as well.
-  config_maven:
-    name: Maven Configuration
+  validate_code:
+    name: Validate Code
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
       || (github.event_name == 'pull_request'
           && github.event.pull_request.merged == true
           && (startsWith(github.event.pull_request.head.ref, 'release/')
               || startsWith(github.event.pull_request.head.ref, 'hotfix/')))
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
-  validate_code:
-    name: Validate Code
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@main
-    needs: [config_maven]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
     secrets: inherit
     with:
       extra_options: -Dsonar.branch.name=main
   status:
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@main
-    needs: [config_maven, validate_code]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@v1
+    needs: [validate_code]
     secrets: inherit
     with:
       branch: main
   deploy:
     name: Deploy Release
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/deploy.yml@main
-    needs: [config_maven, status]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/deploy.yml@v1
+    needs: [status]
     secrets: inherit
     with:
       changelog: ${{ needs.status.outputs.changelog }}

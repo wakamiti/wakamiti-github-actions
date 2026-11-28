@@ -8,7 +8,7 @@ ENV DIR_NAME=${DIR_NAME} \
     CACHES=/caches \
     ACTOR=tester \
     TOKEN=xK9#mP2a \
-    WORKFLOWS=/caches/${DIR_NAME//\//-}@main
+    WORKFLOWS=/caches/${DIR_NAME//\//-}@v1
 
 COPY docker /docker
 COPY target/.ssh /root/.ssh

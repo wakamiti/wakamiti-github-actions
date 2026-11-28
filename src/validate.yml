@@ -4,29 +4,24 @@ on:
     types: [opened, synchronize, reopened]
 
 jobs:
-  config_maven:
-    name: Maven Configuration
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
   validate_code:
     name: Validate Code
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
     secrets: inherit
-    needs: config_maven
   status:
     if: github.event.pull_request.base.ref == 'main'
       && (startsWith(github.event.pull_request.head.ref, 'release/')
       || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@v1
     secrets: inherit
-    needs: [config_maven, validate_code]
+    needs: [validate_code]
     with:
       branch: ${{ github.event.pull_request.head.ref }}
   validate_version:
     name: Check version
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_version.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_version.yml@v1
     secrets: inherit
-    needs: [config_maven, status]
+    needs: [status]
     with:
       branch: ${{ github.event.pull_request.head.ref }}
       changelog: ${{ needs.status.outputs.changelog }}

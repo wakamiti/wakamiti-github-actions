@@ -49,12 +49,15 @@ shutdown: clean
 	rm -rf target
 
 workflows:
-	@mkdir -p $(CACHE_DIR)/wakamiti-$(CUR_DIR)@main
-	cd $(CACHE_DIR)/wakamiti-$(CUR_DIR)@main && \
-		rm -rf * && \
+	@mkdir -p $(CACHE_DIR)/wakamiti-$(CUR_DIR)@v1
+	cd $(CACHE_DIR)/wakamiti-$(CUR_DIR)@v1 && \
+		rm -rf * .github && \
 		cp -r ../../../.github .github && \
 		git init --initial-branch=main && \
-		git remote add origin https://github.com/wakamiti/$(CUR_DIR)
+		(git remote add origin https://github.com/wakamiti/$(CUR_DIR) || true) && \
+		git add -A && \
+		(git -c user.name=act -c user.email=act@example.com commit -q -m workflows || true) && \
+		git tag -f v1
 
 check:
 	@echo "⏳ Esperando a que act esté sano..."
