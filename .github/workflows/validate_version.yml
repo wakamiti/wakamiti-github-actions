@@ -35,9 +35,12 @@ jobs:
 
       # Checks out the repository code using the specified branch provided as
       # input.
+      # Full history and tags are required to check whether the tag exists.
       - uses: actions/checkout@v7
         with:
           ref: '${{ inputs.branch }}'
+          fetch-depth: 0
+          fetch-tags: true
 
       # Sets up Java Development Kit (JDK) version 26
       - name: Set up JDK
@@ -68,19 +71,21 @@ jobs:
       # - Checks that there is no existing git tag with the provided version.
       # - Runs Maven verification with the release profile.
       - name: Check version
+        env:
+          CHANGELOG: ${{ inputs.changelog }}
+          VERSION: ${{ inputs.version }}
         run: |
-          if grep -iq "\[unreleased\]" ${{ inputs.changelog }}; then 
-            echo "::error::${{ inputs.changelog }} must contain an [unreleased] block."
+          if grep -iq "\[unreleased\]" "$CHANGELOG"; then
+            echo "::error::$CHANGELOG must not contain an [unreleased] block."
             exit 1
           fi
-          if [[ ${{ inputs.version }} =~ -SNAPSHOT$ ]]; then
-            echo "::error::Current version ${VERSION} is a snapshot."
+          if [[ "$VERSION" =~ -SNAPSHOT$ ]]; then
+            echo "::error::Current version $VERSION is a snapshot."
             exit 1
           fi
-          if git tag | grep -q "^v${{ inputs.version }}$"; then
-            echo "::error::The tag v${{ inputs.version }} already exists."
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::The tag v$VERSION already exists."
             exit 1
-          else
-            echo "El tag v${TAG} no existe."
           fi
+          echo "The tag v$VERSION does not exist."
           ./mvnw verify -Prelease
