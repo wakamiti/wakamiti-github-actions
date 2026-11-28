@@ -12,59 +12,18 @@ jobs:
       contents: read
       packages: write
     env:
-      GITHUB_ACTOR: ${{ github.actor }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PACKAGES_URL: ${{ vars.PACKAGES_URL }}
     steps:
 
       # Checks out the repository code.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Sets up Java Development Kit (JDK) version 25
-      - name: Set up JDK
-        uses: actions/setup-java@v6
+      # Sets up JDK, Maven caches and Maven settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
         with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: 'maven'
-
-      # Caches Maven settings file to avoid re-downloading it.
-      - name: Cache Maven settings
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/settings.xml
-          key: settings-xml
-
-      # Caches Maven dependencies to reduce build time.
-      - name: Cache Maven packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-
-
-      # Calculates hash of wakamiti-parent pom from local maven repo
-      - name: Calculate Parent POM Hash
-        id: parent-hash
-        run: |
-          HASH=$(find ~/.m2/repository -name "wakamiti-parent-*.pom" -type f -exec sha256sum {} + 2>/dev/null | awk '{print $1}' | sort | sha256sum | awk '{print $1}')
-          echo "hash=${HASH:-initial}" >> $GITHUB_OUTPUT
-
-      - name: Cache Java JRI
-        uses: actions/cache@v6
-        if: ${{ hashFiles('**/src/**') != '' }}
-        with:
-          path: '**/.jri*'
-          key: ${{ runner.os }}-jri-${{ steps.parent-hash.outputs.hash }}
-          restore-keys: ${{ runner.os }}-jri-
-
-      - name: Cache Go binaries
-        uses: actions/cache@v6
-        if: ${{ hashFiles('**/src/**') != '' }}
-        with:
-          path: '**/.go/go*'
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod') }}
-          restore-keys: ${{ runner.os }}-go-
+          packages-url: ${{ vars.PACKAGES_URL }}
+          native-caches: true
 
       # Verifies if the current version is a snapshot. If snapshot, collects
       # package identifiers for deployable modules in the reactor.
@@ -133,7 +92,7 @@ jobs:
           fi
 
       - name: Remove old packages
-        uses: smartsquaregmbh/delete-old-packages@v0.8.1
+        uses: smartsquaregmbh/delete-old-packages@e207ebd412f87647d9c35325e270c2156318c51c # v0.8.1
         if: env.PACKAGES_TO_DELETE != ''
         continue-on-error: true
         with:

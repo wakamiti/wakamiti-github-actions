@@ -36,64 +36,26 @@ jobs:
 
       # Checks out the full history of repository code.
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      # Sets up Java Development Kit (JDK) version 25
-      - name: Set up JDK
-        uses: actions/setup-java@v6
+      # Sets up JDK, Maven caches and Maven settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
         with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: 'maven'
-
-      # Caches Maven settings file to avoid re-downloading it.
-      - name: Cache Maven settings
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/settings.xml
-          key: settings-xml
-
-      # Caches Maven dependencies to reduce build time.
-      - name: Cache Maven packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-
-
-      # Calculates hash of wakamiti-parent pom from local maven repo
-      - name: Calculate Parent POM Hash
-        id: parent-hash
-        run: |
-          HASH=$(find ~/.m2/repository -name "wakamiti-parent-*.pom" -type f -exec sha256sum {} + 2>/dev/null | awk '{print $1}' | sort | sha256sum | awk '{print $1}')
-          echo "hash=${HASH:-initial}" >> $GITHUB_OUTPUT
-      - name: Cache Java JRI
-        uses: actions/cache@v6
-        if: ${{ hashFiles('**/src/**') != '' }}
-        with:
-          path: '**/.jri*'
-          key: ${{ runner.os }}-jri-${{ steps.parent-hash.outputs.hash }}
-          restore-keys: ${{ runner.os }}-jri-
-
-      - name: Cache Go binaries
-        uses: actions/cache@v6
-        if: ${{ hashFiles('**/src/**') != '' }}
-        with:
-          path: '**/.go/go*'
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.mod') }}
-          restore-keys: ${{ runner.os }}-go-
+          packages-url: ${{ vars.PACKAGES_URL }}
+          native-caches: true
 
       # Caches SonarCloud dependencies to speed up the analysis process.
       - name: Cache SonarCloud packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ inputs.analyze && hashFiles('**/src/**') != '' }}
         with:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
-          
+
       # Builds the project and runs tests using Maven.
       - name: Build & Test
         run: ./mvnw -B clean install

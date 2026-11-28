@@ -39,34 +39,17 @@ jobs:
       # Checks out the repository code using the specified branch provided as
       # input.
       # Full history and tags are required to check whether the tag exists.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: '${{ inputs.branch }}'
           fetch-depth: 0
           fetch-tags: true
 
-      # Sets up Java Development Kit (JDK) version 25
-      - name: Set up JDK
-        uses: actions/setup-java@v6
+      # Sets up JDK, Maven caches and Maven settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
         with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: 'maven'
-
-      # Caches Maven settings file to avoid re-downloading it.
-      - name: Cache Maven settings
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/settings.xml
-          key: settings-xml
-
-      # Caches Maven dependencies to reduce build time.
-      - name: Cache Maven packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-
+          packages-url: ${{ vars.PACKAGES_URL }}
 
       # This step performs several checks on the version and changelog:
       # - Verifies that the changelog contains an [unreleased] block.
