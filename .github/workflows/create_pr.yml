@@ -36,16 +36,19 @@ jobs:
       CHANGELOG: ${{ inputs.changelog }}
     steps:
 
-      # Extracts branch type (release/hotfix) from HEAD, new version number from
-      # HEAD and the relevant changelog section for the new version.
+      # Checks out the repository code to read the changelog.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.head }}
+
+      # Extracts the new version number from HEAD and writes the relevant
+      # changelog section to a file (never interpolated into shell code).
       - name: Recovery data
         run: |
-          TYPE=$(echo "${{ env.HEAD }}" | grep -oP '^(release|hotfix)')
-          NEW_VERSION=$(echo "${{ env.HEAD }}" | grep -oP '(?<=v)\d+\.\d+\.\d+')
-          BODY=$(sed -n "/^## \[$NEW_VERSION\]/,/^## \[/p" ${{ env.CHANGELOG }} | \
-            sed '/^## \[/d' | sed ':a;N;$!ba;s/\n/\\n/g')
-          echo "TITLE=New version v$NEW_VERSION" >> $GITHUB_ENV
-          echo "BODY=$BODY" >> $GITHUB_ENV
+          NEW_VERSION=$(printf '%s' "$HEAD" | grep -oP '(?<=v)\d+\.\d+\.\d+')
+          sed -n "/^## \[$NEW_VERSION\]/,/^## \[/p" "$CHANGELOG" \
+            | sed '/^## \[/d' > "$RUNNER_TEMP/pr-body.md"
+          echo "TITLE=New version v$NEW_VERSION" >> "$GITHUB_ENV"
 
       # Creates PR from release branch to main
       - name: create pull request
@@ -56,11 +59,12 @@ jobs:
           REPO: ${{ github.repository }}
           TEAM: 'reviewers'
         run: |
-          PR=$(gh api -X POST /repos/$REPO/pulls \
-            -F base='${{ env.BASE }}' \
-            -F head="${{ env.HEAD }}" \
-            -F title="${{ env.TITLE }}" \
-            -F body="${{ env.BODY }}" \
+          PR=$(gh api -X POST "/repos/$REPO/pulls" \
+            -f base="$BASE" \
+            -f head="$HEAD" \
+            -f title="$TITLE" \
+            -F body=@"$RUNNER_TEMP/pr-body.md" \
             --jq '.number')
-          data=$(gh api /orgs/$ORG/teams/$TEAM/members | jq -r 'map(.login)')
-          echo '{ "reviewers":$data }' | gh api -X POST /repos/$REPO/pulls/$PR/requested_reviewers --input -
+          logins=$(gh api "/orgs/$ORG/teams/$TEAM/members" --jq 'map(.login)')
+          jq -n --argjson reviewers "$logins" '{reviewers: $reviewers}' \
+            | gh api -X POST "/repos/$REPO/pulls/$PR/requested_reviewers" --input -
