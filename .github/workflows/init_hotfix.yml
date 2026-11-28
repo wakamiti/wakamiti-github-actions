@@ -63,6 +63,10 @@ jobs:
           fi
           IFS='.' read -r MAJOR MINOR PATCH <<< "${{ inputs.version }}"
           version="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          if git ls-remote --exit-code --heads origin "hotfix/v$version" >/dev/null 2>&1; then
+            echo "::error::Branch hotfix/v$version already exists."
+            exit 1
+          fi
           echo "VERSION=$version" >> $GITHUB_ENV
 
       # Initializes mandatory Git configuration and creates a new branch for the
@@ -90,16 +94,19 @@ jobs:
           git add .
           git commit --message "Prepare for the next patch iteration v${{ env.VERSION }}"
           git push origin hotfix/v${{ env.VERSION }}
+          echo "BRANCH_PUSHED=true" >> "$GITHUB_ENV"
 
       # Rollback changes in case of failure.
-      # This step checks if the new branch created during the workflow exists.
-      # If it does, it switches back to the base branch, deletes the new branch
-      # locally, and removes it from the remote repository to ensure a clean state.
+      # Only touches the branch created by this run: the local branch is always
+      # deleted, the remote one only if this run pushed it (never a pre-existing
+      # branch).
       - name: Rollback changes
-        if: failure()
+        if: failure() && env.VERSION != ''
         run: |
-          if git show-ref --quiet refs/heads/hotfix/v${{ env.VERSION }}; then
+          if git show-ref --quiet "refs/heads/hotfix/v${VERSION}"; then
             git checkout main
-            git branch -D hotfix/v${{ env.VERSION }}
-            git push origin --delete hotfix/v${{ env.VERSION }} || true
+            git branch -D "hotfix/v${VERSION}"
+          fi
+          if [[ "${BRANCH_PUSHED}" == 'true' ]]; then
+            git push origin --delete "hotfix/v${VERSION}" || true
           fi
