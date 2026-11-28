@@ -29,6 +29,9 @@ jobs:
   status:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
     outputs:
       changelog: ${{ steps.changelog.outputs.CHANGELOG }}
       version: ${{ steps.version.outputs.VERSION }}

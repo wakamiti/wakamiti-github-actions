@@ -20,6 +20,9 @@ jobs:
   init_hotfix:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
     steps:
 
       # Checks out the repository code using the main branch

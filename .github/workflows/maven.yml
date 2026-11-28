@@ -9,6 +9,7 @@ jobs:
   config_maven:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions: {}
     env:
       PACKAGES_URL: ${{ vars.PACKAGES_URL }}
     steps:
