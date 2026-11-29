@@ -148,6 +148,31 @@ asegurando consistencia y eficiencia a través de los repositorios.
 (*): cacheable
 
 
+## Release automático (piloto)
+
+Alternativa al flujo manual de los puntos 3 y 4 (`#ready`, `init_release` y `release`), inspirada en release-please
+pero manteniendo `develop` y `main`. La versión y el changelog los calcula un bot a partir de Conventional Commits.
+
+1. **Pull requests a `develop`** con *squash merge*. El título del PR (validado por `pr_title`) es el mensaje del
+   commit. Si un PR necesita varias entradas en el changelog, las lista en su descripción, una por línea.
+2. **Release PR** (`release_pr`): en cada push a `develop` calcula con [git-cliff](https://git-cliff.org) la siguiente
+   versión (`feat` → minor, `fix` → patch, `!` → major) y el changelog desde el último tag. Regenera la rama
+   `release/vX.Y.Z` y crea o actualiza el pull request hacia `main`. Si no hay cambios publicables, no deja ninguno abierto.
+3. **Publicar**: fusionar ese pull request ejecuta `publish` (deploy a Central, tag y GitHub Release).
+4. **Reabrir `develop`** (`back_merge`): se fusiona `main` en `develop` y se pasa a la siguiente `-SNAPSHOT` (patch).
+   Si hay conflicto, no se fuerza: se abre un pull request para resolverlo.
+
+Reglas para que funcione:
+
+- **Nadie edita a mano la versión ni `CHANGELOG.md`**; los escribe el bot. Un bloque `[unreleased]` escrito a mano
+  se sustituye por las notas generadas (con un aviso en el log).
+- El bot necesita poder hacer push a `develop` (excepción en el ruleset) y la App de las secciones de abajo.
+- Para adoptarlo en un repo: `src/release_pr.yml`, `src/pr_title.yml`, el `publish.yml` actualizado (job `back_merge`),
+  `src/pull_request_template.md` y `src/CONTRIBUTING.md`; y retirar `init_release.yml` y `release.yml`.
+- Pendiente: el hotfix sigue con el flujo manual (`init_hotfix`), que todavía no se integra con este.
+
+La configuración del changelog está en `.github/actions/release-notes/cliff.toml`.
+
 ## Uso y versionado
 
 Los repositorios consumidores deben referenciar los workflows por **tag mayor**, nunca por rama:
