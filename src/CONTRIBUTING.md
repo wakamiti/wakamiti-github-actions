@@ -24,7 +24,8 @@ aquí; el detalle de los workflows está en
    | `docs`, `refactor`, `perf` | entrada en el changelog, versión patch |
    | `chore`, `ci`, `test`, `style`, `build` | no aparecen en el changelog ni suben versión |
 
-3. Se fusiona con **squash merge**: el título (y la descripción) del PR pasa a ser el mensaje del commit.
+3. Se fusiona con **squash merge**: el título (y la descripción) del PR pasa a ser el mensaje del commit. (Solo el PR de
+   release se fusiona con *merge commit*.)
 4. Un PR debería hacer **un único cambio lógico**. Si no se puede dividir y necesita varias líneas en el changelog,
    añádelas en la descripción, una por línea y con el mismo formato:
 
@@ -41,7 +42,8 @@ aquí; el detalle de los workflows está en
 - En `develop` se publica la versión `SNAPSHOT` y se actualiza el pull request de release (`release/vX.Y.Z` → `main`),
   con la versión y el changelog calculados a partir de los commits.
 - Fusionar ese pull request sube la versión a Maven Central (queda pendiente de publicar en el Central Portal), crea el tag y la GitHub Release y devuelve `main` a `develop`, que
-  pasa a la siguiente `SNAPSHOT`. Revisa el pull request de release antes de fusionarlo: es la decisión de publicar.
+  pasa a la siguiente `SNAPSHOT`. Revisa el pull request de release antes de fusionarlo: es la decisión de publicar. Se fusiona con **merge commit** (no
+  *squash*), a diferencia de los demás PRs.
 
 ## Versión y changelog
 
