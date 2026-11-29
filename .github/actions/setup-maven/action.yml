@@ -103,13 +103,15 @@ runs:
         HASH=$(find ~/.m2/repository -name "wakamiti-parent-*.pom" -type f -exec sha256sum {} + 2>/dev/null | awk '{print $1}' | sort | sha256sum | awk '{print $1}')
         echo "hash=${HASH:-initial}" >> "$GITHUB_OUTPUT"
 
+    # The reduced runtime (jlink) is built by the parent pom once per system, JDK
+    # and module list under ~/.m2/wakamiti/jri, so it depends on the parent pom.
     - name: Cache Java JRI
       if: ${{ inputs.native-caches == 'true' && hashFiles('**/src/**') != '' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: '**/.jri*'
-        key: ${{ runner.os }}-jri-${{ steps.parent-hash.outputs.hash }}
-        restore-keys: ${{ runner.os }}-jri-
+        path: ~/.m2/wakamiti/jri
+        key: ${{ runner.os }}-${{ runner.arch }}-jri-${{ steps.parent-hash.outputs.hash }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-jri-
 
     - name: Cache Go binaries
       if: ${{ inputs.native-caches == 'true' && hashFiles('**/src/**') != '' }}
