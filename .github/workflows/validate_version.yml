@@ -1,6 +1,18 @@
 #
-# This workflow validates the release version and changelog for a Maven/Java
-# project.
+# Validates that a release or hotfix pull request is ready to be published.
+#
+# Used by: validate.yml, only for pull requests to main from a release/ or
+# hotfix/ branch.
+#
+# Checks:
+#   - the changelog does not have an [unreleased] block (the release workflow
+#     replaces it with the released version),
+#   - the version is not a SNAPSHOT,
+#   - the tag v<version> does not exist yet,
+#   - the project builds with the release profile (mvn verify -Prelease).
+#
+# Inputs: branch (the pull request branch), changelog (file name) and version
+# (both come from status.yml).
 #
 on:
   workflow_call:

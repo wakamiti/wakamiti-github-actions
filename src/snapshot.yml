@@ -1,3 +1,7 @@
+# Caller: copy it to .github/workflows/snapshot.yml of the repository.
+#
+# Deploys the SNAPSHOT version on every push to develop that changes code or
+# dependencies.
 name: Deploy Snapshot
 on:
   push:

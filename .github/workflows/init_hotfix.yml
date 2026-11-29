@@ -1,6 +1,13 @@
 #
-# This workflow automates the initialization of a new hotfix branch for a
-# Maven/Java project.
+# Optional helper to start a hotfix: creates the branch hotfix/vX.Y.(Z+1) from
+# main, with the next patch version as SNAPSHOT.
+#
+# Used by: init_hotfix.yml (caller), run manually. It is not required: a hotfix
+# branch can also be created by hand (hotfix/<name> from main). In both cases,
+# pushing to hotfix/** runs release_pr.yml, which generates the release.
+#
+# Inputs: version and revision (both come from status.yml, run on main).
+# Fails, without touching anything, if main is a SNAPSHOT or the branch exists.
 #
 on:
   workflow_call:

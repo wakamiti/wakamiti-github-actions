@@ -1,6 +1,12 @@
 #
-# This workflow extracts and outputs the current changelog file, project
-# version, revision property usage, and branch name.
+# Reads the state of a branch: the changelog file, the project version and
+# whether the version is managed with the Maven revision property.
+#
+# Used by: validate.yml, publish.yml and init_hotfix.yml, which pass its outputs
+# (changelog, version, revision and branch) to the next workflows.
+#
+# Inputs: branch (the branch to check out and analyze).
+# Fails if the project has no changelog file.
 #
 on:
   workflow_call:

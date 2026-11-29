@@ -1,10 +1,17 @@
 #
-# This workflow automates the deployment of a new release for a Maven/Java
-# project.
+# Publishes a release: deploys it to Maven Central (signed with GPG), creates the
+# tag vX.Y.Z and the GitHub release with the changelog section, and uploads the
+# artifacts to it.
 #
-# Requirements:
-#   - secrets for Maven Central and GPG signing must be configured.
-#   - gh CLI must be available for release creation and artifact upload.
+# Used by: publish.yml, after a release or hotfix pull request is merged.
+#
+# Inputs: changelog (file name) and version (both come from status.yml).
+#
+# Needs: secrets CENTRAL_USER, CENTRAL_PASSWORD, GPG_SECRET_KEY and
+# GPG_SECRET_KEY_PASSWORD; the GITHUB_TOKEN needs contents: write.
+#
+# The deploy to Maven Central cannot be undone: the tag and release are created
+# after it.
 #
 on:
   workflow_call:

@@ -1,5 +1,13 @@
 #
-# This workflow deploys snapshot versions of a Maven project to a repository.
+# Deploys the SNAPSHOT version of a Maven project to GitHub Packages.
+#
+# Used by: snapshot.yml (caller), on every push to develop, after validate_code.
+#
+# Steps: if the version is a SNAPSHOT it lists the deployable modules, deletes the
+# previous snapshots of those packages and deploys the new ones. A project whose
+# version is not a SNAPSHOT is not deployed (a warning is logged).
+#
+# Needs: variable PACKAGES_URL; the GITHUB_TOKEN needs packages: write.
 #
 on:
   workflow_call:

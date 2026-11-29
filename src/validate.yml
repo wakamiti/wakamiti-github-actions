@@ -1,3 +1,7 @@
+# Caller: copy it to .github/workflows/validate.yml of the repository.
+#
+# Validates every pull request: code (build, tests, SonarQube) and, for release or
+# hotfix pull requests to main, the version and the changelog.
 name: Validate New Code
 on:
   pull_request:

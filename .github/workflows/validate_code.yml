@@ -1,6 +1,15 @@
 #
-# This workflow validates the code by building, testing, and optionally
-# analyzing it with SonarQube.
+# Validates the code: builds it, runs the tests and, optionally, analyzes it with
+# SonarQube.
+#
+# Used by: validate.yml (pull requests), snapshot.yml (push to develop) and
+# publish.yml (before releasing).
+#
+# Inputs:
+#   - extra_options: extra options for the SonarQube Maven command.
+#   - analyze: whether to run the SonarQube analysis (default true).
+#
+# Needs: variable SONAR_HOST_URL and secret SONAR_TOKEN (only if analyze is true).
 #
 on:
   workflow_call:

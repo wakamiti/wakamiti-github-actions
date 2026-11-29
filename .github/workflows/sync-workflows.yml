@@ -1,5 +1,9 @@
 #
-# see: https://github.com/jetersen/ghaction.file.sync
+# Keeps the callers of the repositories that use these workflows up to date: when
+# src/ or .github/syncs.yml change in main, it copies the files listed in
+# .github/syncs.yml to those repositories (see jetersen/ghaction.file.sync).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App installed in those repositories).
 #
 name: Sincronizar Workflows
 on:
