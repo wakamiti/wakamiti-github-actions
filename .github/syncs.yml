@@ -6,14 +6,12 @@ syncs:
       - wakamiti-commons
       - wakamiti-core
     files:
-#      - src: src/init_release.yml
-#        dest: .github/workflows/init_release.yml
 #      - src: src/init_hotfix.yml
 #        dest: .github/workflows/init_hotfix.yml
 #      - src: src/publish.yml
 #        dest: .github/workflows/publish.yml
-#      - src: src/release.yml
-#        dest: .github/workflows/release.yml
+#      - src: src/hotfix_pr.yml
+#        dest: .github/workflows/hotfix_pr.yml
 #      - src: src/release_pr.yml
 #        dest: .github/workflows/release_pr.yml
 #      - src: src/pr_title.yml
