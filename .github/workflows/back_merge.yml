@@ -1,0 +1,129 @@
+#
+# This workflow reopens the development branch after a release has been
+# published: it merges the production branch (main) into develop and moves
+# develop to the next snapshot version.
+#
+# The merge is clean as long as nobody edits the project version or the
+# changelog by hand (see release_pr.yml). If it conflicts anyway, the merge is
+# not forced: a branch with the production code is pushed and a pull request is
+# opened so that a person can resolve it. The next snapshot version is not
+# set in that case.
+#
+# Requirements:
+#   - secrets.APP_ID and secrets.APP_KEY (GitHub App) allowed to push to the
+#     develop branch.
+#
+on:
+  workflow_call:
+    inputs:
+
+      # Branch of the production code.
+      from:
+        type: string
+        required: false
+        default: main
+
+      # Branch where changes are integrated.
+      into:
+        type: string
+        required: false
+        default: develop
+
+jobs:
+  back_merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: read
+    concurrency:
+      group: back-merge
+      cancel-in-progress: false
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FROM: ${{ inputs.from }}
+      INTO: ${{ inputs.into }}
+    steps:
+
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured). It is
+      # needed to push to a protected develop branch.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.into }}
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ steps.app.outputs.token || github.token }}
+
+      # Sets up JDK, Maven caches and Maven settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
+        with:
+          packages-url: ${{ vars.PACKAGES_URL }}
+
+      # Merges the production branch into develop. On conflict, opens a pull
+      # request instead and stops without bumping the version.
+      - name: Merge
+        id: merge
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "$FROM"
+          if git merge-base --is-ancestor "origin/$FROM" HEAD; then
+            echo "$INTO already contains $FROM."
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git merge --no-ff --message "chore: merge $FROM into $INTO" "origin/$FROM"; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge --abort
+          echo "::warning::Merging $FROM into $INTO conflicts. A pull request is opened to resolve it."
+          version=$(git describe --tags --abbrev=0 "origin/$FROM" 2>/dev/null || echo "$FROM")
+          branch="merge/$version"
+          git push --force origin "origin/$FROM:refs/heads/$branch"
+          existing=$(gh api "/repos/$REPO/pulls?head=${REPO%%/*}:$branch&state=open" --jq '.[0].number // empty')
+          if [[ -z "$existing" ]]; then
+            gh api -X POST "/repos/$REPO/pulls" \
+              -f base="$INTO" \
+              -f head="$branch" \
+              -f title="chore: merge $version into $INTO" \
+              -f body="Merging \`$FROM\` into \`$INTO\` after the release has conflicts. Resolve them and set the next snapshot version." > /dev/null
+          fi
+          echo "merged=false" >> "$GITHUB_OUTPUT"
+
+      # Moves develop to the next snapshot version (next patch).
+      - name: Next snapshot version
+        if: steps.merge.outputs.merged == 'true'
+        run: |
+          current=$(./mvnw -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [[ "$current" == *-SNAPSHOT ]]; then
+            echo "$INTO is already at snapshot version $current."
+            exit 0
+          fi
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$current"
+          next="${MAJOR}.${MINOR}.$((PATCH + 1))-SNAPSHOT"
+          if [[ "$current" == "$(./mvnw -q help:evaluate -Dexpression=revision -DforceStdout)" ]]; then
+            ./mvnw versions:set-property -Dproperty=revision -DnewVersion="$next" -DgenerateBackupPoms=false
+          else
+            ./mvnw versions:set -DnewVersion="$next" -DgenerateBackupPoms=false
+          fi
+          git add -A
+          git commit --message "chore: prepare next development iteration $next"
+          git push origin "HEAD:$INTO"
