@@ -12,6 +12,8 @@ assert_job validate_code success
 assert_job status success
 assert_job deploy success
 assert_job back_merge success
+# the distribution is only built in repositories that enable PACKAGE_DIST
+assert_job package skipped
 
 assert_tag v0.0.1
 assert_mock_count 1 POST releases

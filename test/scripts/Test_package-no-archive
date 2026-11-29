@@ -1,0 +1,10 @@
+#!/bin/bash
+# A project that does not produce an archive is an error, not a silent success.
+source /test/harness/lib.sh
+
+init_repo release
+event_dispatch '{"tag": ""}'
+run_workflow workflow_dispatch package
+assert_act_failure
+assert_job package failure
+assert_log "No distribution archive"

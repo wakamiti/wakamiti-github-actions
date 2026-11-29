@@ -1,0 +1,19 @@
+#!/bin/bash
+# With PACKAGE_DIST enabled, publishing also attaches the distribution to the release.
+source /test/harness/lib.sh
+
+init_repo dist
+event_pull_request closed true release/v0.0.1 main "New version v0.0.1"
+git checkout -q main
+mock_release_by_tag v0.0.1
+# act shares the working directory between jobs, so package and back_merge (which
+# run in parallel on GitHub, on separate machines) must not run at the same time
+run_workflow pull_request publish --concurrent-jobs 1 \
+  --var PACKAGE_DIST=true \
+  --var 'PACKAGE_MATRIX={"include":[{"name":"linux-x64","os":"ubuntu-latest"}]}'
+assert_act_success
+assert_job deploy success
+assert_job package success
+assert_job back_merge success
+assert_tag v0.0.1
+assert_uploaded wakamiti-linux-x86_64.zip 1
