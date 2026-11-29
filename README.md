@@ -97,7 +97,7 @@ Un ejemplo completo, desde la última release `v1.0.0`:
 | 2 | (a la vez) | `release_pr` | El bot calcula la versión (`feat` → `1.1.0`), genera el changelog, crea la rama `release/v1.1.0` y abre (o actualiza) el PR a `main`. |
 | 3 | Llegan más cambios a `develop` | `snapshot`, `release_pr` | El PR de release se regenera: la versión puede subir (p. ej. un `feat!` lo pasa a `2.0.0`) y el changelog crece. |
 | 4 | El PR de release se abre o se actualiza | `validate` | Además de compilar, valida la release: versión no `SNAPSHOT`, tag inexistente y changelog sin `[unreleased]`. |
-| 5 | Revisas el PR de release y lo fusionas | `publish` | Se sube la release a Maven Central y se crea el tag `v1.1.0` y la GitHub Release con el changelog. Como `wakamiti-parent` usa `autoPublish=false`, el despliegue queda **pendiente de publicar a mano en el Central Portal** (paso 7). |
+| 5 | Revisas el PR de release y lo fusionas (con *merge commit*, no *squash*) | `publish` | Se sube la release a Maven Central y se crea el tag `v1.1.0` y la GitHub Release con el changelog. Como `wakamiti-parent` usa `autoPublish=false`, el despliegue queda **pendiente de publicar a mano en el Central Portal** (paso 7). |
 | 6 | (a continuación) | `publish` → `back_merge` | Se fusiona `main` en `develop` y `develop` pasa a `1.1.1-SNAPSHOT`. |
 | 7 | Entras en el Central Portal y publicas el despliegue | (manual) | La versión pasa a ser pública en Maven Central. Es la aprobación humana final. |
 
@@ -207,6 +207,9 @@ flowchart LR
   único commit `chore(release): vX.Y.Z`) y la sube con `--force`. Por eso nadie debe trabajar en ella.
 - El commit lleva un trailer `Release-Source: <rama de origen>`. Al regenerar solo se borran las ramas `release/*` del
   mismo origen, de modo que la release de `develop` y la de un hotfix pueden coexistir.
+- **No hace nada mientras haya una release fusionada en `main` sin tag**: significa que `publish` está desplegando (el tag
+  es lo último que crea) o que falló. Calcularía la versión desde el tag anterior y ofrecería otra vez los commits que se
+  están publicando. Vuelve a ejecutarse sola cuando `back_merge` reabre `develop`.
 - Requiere que la versión de `develop` sea `SNAPSHOT`; si no, falla (suele significar que la release anterior aún no se
   ha devuelto a `develop`).
 - Un bloque `[unreleased]` escrito a mano se sustituye por las notas generadas (con un aviso en el log). Las secciones de
@@ -311,9 +314,13 @@ distintos).
    `release_pr.yml`, `hotfix_pr.yml`, `publish.yml` e `init_hotfix.yml`. Opcionalmente `pull_request_template.md` (a
    `.github/`) y `CONTRIBUTING.md`. También se pueden sincronizar con `sync-workflows` (ver `.github/syncs.yml`).
 3. **Ajustes del repositorio**:
-   - *Settings → General → Pull Requests*: permitir solo **squash merge**, con "Default to pull request title and
-     description", y borrar la rama al fusionar.
-   - *Rulesets*: `main` y `develop` con pull request obligatorio y los checks de `validate` y `pr_title` obligatorios. La
+   - *Settings → General → Pull Requests*: permitir **squash merge** y **merge commit**, con "Default to pull request
+     title and description", y borrar la rama al fusionar.
+   - *Rulesets* (el método de fusión se restringe por rama): `develop` solo **squash**; `main` solo **merge commit**. Los
+     pull requests de feature se fusionan con *squash* (un commit con el título del PR); el de release **debe** fusionarse
+     con *merge commit*, para que los commits de `develop` pasen a ser ancestros del tag. Con *squash*, `release_pr`
+     volvería a ofrecer en la siguiente release todos los commits ya publicados.
+   - Además, `main` y `develop` con pull request obligatorio y los checks de `validate` y `pr_title` obligatorios. La
      GitHub App debe poder hacer push a `develop` (excepción de ruleset), porque `back_merge` lo necesita.
 4. **Secretos y variables**: ver [la tabla](#secretos-y-variables). La GitHub App debe estar instalada en el repositorio.
 5. **Retira lo anterior**, si lo había: el commit `#ready`, el `[unreleased]` escrito a mano y los workflows
@@ -326,6 +333,8 @@ distintos).
 | Síntoma | Causa y solución |
 |---|---|
 | No aparece el pull request de release | No hay `feat`, `fix` u otro tipo publicable desde el último tag (el log dice *No releasable commits*). O faltan los secretos `APP_ID`/`APP_KEY`: revisa el log de `release_pr`. |
+| `release_pr` dice *merged into main but not tagged yet* y no hace nada | Hay una release fusionada en `main` sin tag: `publish` está en curso o falló. Si falló, mira su log y vuelve a lanzarlo (manual, desde `main`); si descartaste el despliegue en Maven Central, borra la release de GitHub y créale el tag o lanza `publish` otra vez. |
+| La release incluye commits que ya estaban publicados | El PR de release anterior se fusionó con *squash*. Debe fusionarse con *merge commit* (ver [adoptar el flujo](#adoptar-el-flujo-en-un-repositorio)). |
 | `release_pr` falla con *is not a snapshot* | `develop` tiene una versión sin `-SNAPSHOT`: el `back_merge` de la release anterior no terminó. Pon `develop` en la siguiente `SNAPSHOT` a mano. |
 | El PR de release se crea pero no se ejecuta `validate` | El push de la rama se hizo con el `GITHUB_TOKEN`, que no dispara workflows. Configura `APP_ID` y `APP_KEY`. |
 | Se abrió un PR `merge/vX.Y.Z` hacia `develop` | `back_merge` encontró conflictos. Resuélvelos y deja `develop` en la siguiente `SNAPSHOT`. |
@@ -495,9 +504,9 @@ Los comentarios del código están en inglés y la documentación en español.
   después de la publicación. Las pruebas locales usan `autoPublish=true` (sin Portal).
 - **Fusionar el PR de release no pide aprobación de GitHub** más allá de la revisión del propio PR. Se puede añadir un
   *Environment* con revisores obligatorios para el job `deploy`.
-- **Carrera al publicar**: si un PR llega a `develop` mientras `publish` está desplegando, `release_pr` puede abrir un
-  instante un PR de release obsoleto (calculado sin el tag nuevo). Se corrige solo con el siguiente push a `develop`, que lo
-  regenera o lo cierra.
+- **Un PR a `develop` mientras se publica** no genera PR de release hasta que termina `publish` y `back_merge` reabre
+  `develop`. Si `back_merge` abre un PR por conflicto, hasta que se resuelva hace falta un push a `develop` o lanzar
+  `release_pr` a mano para recalcularlo.
 - **El JDK es el 25** (input `java-version` de la acción `setup-maven`).
 - **`package.yml`** (empaquetado nativo) es un borrador que no usa ningún caller; el lint lo ignora (`test/harness/lint.ignore`).
 - **Las pruebas tardan unos 40 minutos**: el servidor de caché local rechaza los guardados de `setup-java` y cada job
