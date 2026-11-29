@@ -1,0 +1,16 @@
+name: Hotfix Release PR
+on:
+  push:
+    branches: ['hotfix/**']
+permissions:
+  contents: write
+  pull-requests: write
+  packages: read
+jobs:
+  release_pr:
+    name: Release PR
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/release_pr.yml@v1
+    secrets: inherit
+    with:
+      source: ${{ github.ref_name }}
+      require_snapshot: false
