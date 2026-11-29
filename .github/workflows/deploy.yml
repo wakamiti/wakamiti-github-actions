@@ -43,9 +43,12 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
 
-      # Checks out the full history of repository code.
+      # Checks out main with the full history. The default ref of a closed pull
+      # request is its merge ref, which is not main: the tag must be created on
+      # the commit that was merged.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
 
       # Sets up JDK, Maven caches, Maven settings and the Maven Central
