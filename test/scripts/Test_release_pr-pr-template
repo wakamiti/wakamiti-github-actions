@@ -1,0 +1,19 @@
+#!/bin/bash
+# The pull request template, kept in the description of a squashed commit, must
+# not add entries to the changelog: only the title does.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v0.1.0
+commit "feat: a real change" "$(cat /workflows/pull_request_template.md)"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+
+assert_release_branch 0.2.0 develop
+changelog=$(remote_file release/v0.2.0 CHANGELOG.md)
+assert_contains "$changelog" "A real change" "changelog"
+entries=$(sed -n '/^## \[0.2.0\]/,/^## \[/p' <<< "$changelog" | grep -c '^- ')
+assert_eq "$entries" 1 "entries of the new release"
