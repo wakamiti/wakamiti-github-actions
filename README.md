@@ -116,12 +116,12 @@ llaman; la lógica está aquí.
 
 | Caller | Se activa con | Llama a |
 |---|---|---|
-| `validate.yml` | Pull request (`opened`, `synchronize`, `reopened`) | `validate_code`; y si es de `release/*` o `hotfix/*` a `main`: `status` → `validate_version` |
+| `validate.yml` | Pull request (`opened`, `synchronize`, `reopened`) | `validate_code`; y si es de `release/*` o `hotfix/*` a `main`: `status` → `validate_version` (y `package`, si `PACKAGE_DIST=true`) |
 | `pr_title.yml` | Pull request (también al editar el título) | `pr_title` |
 | `snapshot.yml` | Push a `develop` con cambios de código o dependencias | `validate_code` (sin Sonar) → `snapshot` |
 | `release_pr.yml` | Push a `develop`, o manual | `release_pr` → `create_pr` |
 | `hotfix_pr.yml` | Push a `hotfix/**` | `release_pr` (con esa rama como origen) → `create_pr` |
-| `publish.yml` | Pull request fusionado a `main` desde `release/*` o `hotfix/*`, o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo si viene de `release/*`) |
+| `publish.yml` | Pull request fusionado a `main` desde `release/*` o `hotfix/*`, o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo si viene de `release/*`) y `package` (si `PACKAGE_DIST=true`) |
 | `init_hotfix.yml` | Manual | `status` → `init_hotfix` |
 
 `publish.yml` **no publica nada** si el pull request se cerró sin fusionar, si la rama de origen no es `release/*` o
@@ -141,6 +141,7 @@ Cada fichero empieza con un comentario que explica qué hace, quién lo llama, s
 | `create_pr` | Crea el PR de la rama de release (o actualiza su título y descripción si ya existe) y pide revisión al equipo `reviewers`. |
 | `deploy` | Sube la release a Maven Central (firmada con GPG), crea el tag y la GitHub Release y sube los artefactos. Con `autoPublish=false` queda pendiente de publicar a mano en el Central Portal; una vez publicada, **no es reversible**. |
 | `back_merge` | Reabre `develop` tras una release. Ver [abajo](#back_merge). |
+| `package` | Construye en cada plataforma el archivo de las distribuciones y lo adjunta a la release. Opcional. Ver [abajo](#package). |
 | `pr_title` | Comprueba que el título del PR sigue Conventional Commits. |
 | `init_hotfix` | Opcional: crea la rama `hotfix/vX.Y.(Z+1)` desde `main`. |
 | `sync-workflows` | Copia los callers de `src/` a los repositorios consumidores (ver `.github/syncs.yml`). |
@@ -253,6 +254,43 @@ flowchart LR
 ```
 
 
+#### package
+
+Para los proyectos que se entregan como **un archivo por plataforma** (hoy, `wakamiti-runtime`: el servicio y el CLI de
+Wakamiti, con un JRE reducido). Es opcional y se activa con la variable `PACKAGE_DIST=true` del repositorio.
+
+El archivo lleva partes nativas (el CLI en Go y el JRE reducido de `jlink`) que no se pueden compilar de forma cruzada,
+así que el proyecto se construye en un runner de cada plataforma:
+
+| Plataforma | Runner |
+|---|---|
+| Linux x64 / arm64 | `ubuntu-latest` / `ubuntu-24.04-arm` |
+| Windows x64 | `windows-latest` |
+| macOS arm64 / x64 | `macos-14` / `macos-15-intel` |
+
+Cada plataforma ejecuta `./mvnw clean install -DskipTests` (los tests unitarios ya los ejecuta `validate_code`; el test de
+integración de la distribución sí se ejecuta: arranca el servicio y lanza el CLI) y comprueba que existe al menos un
+`target/wakamiti-<so>-<arquitectura>.zip` o `.tar.gz` con el nombre resuelto. Si no, falla.
+
+```mermaid
+flowchart LR
+    V["PR de release a main
+        (validate)"] -->|"PACKAGE_DIST=true"| G["package: construir y comprobar
+        en cada plataforma"]
+    P["publish: tras deploy"] -->|"PACKAGE_DIST=true"| U["package con el tag:
+        construir desde el tag y
+        adjuntar a la GitHub Release"]
+```
+
+- **En el pull request de release** (`validate.yml`): solo construye y comprueba, para detectar que una plataforma falla
+  *antes* de publicar. No sube nada.
+- **Al publicar** (`publish.yml`): tras `deploy`, construye desde el tag `vX.Y.Z` y adjunta los archivos a su GitHub
+  Release, sustituyendo los que ya tengan el mismo nombre (se puede relanzar).
+- Variables: `PACKAGE_DIST` (`true` para activarlo) y `PACKAGE_MATRIX` (opcional: JSON con las plataformas, en formato de
+  matriz de jobs, para cambiar la lista por defecto).
+- `wakamiti-runtime` no publica en Maven Central (su `pom` desactiva el deploy): su entrega son estos archivos.
+
+
 ## Convenciones: commits, pull requests y changelog
 
 **Título del pull request** (con *squash*, será el mensaje del commit; un check lo valida):
@@ -323,6 +361,7 @@ distintos).
    - Además, `main` y `develop` con pull request obligatorio y los checks de `validate` y `pr_title` obligatorios. La
      GitHub App debe poder hacer push a `develop` (excepción de ruleset), porque `back_merge` lo necesita.
 4. **Secretos y variables**: ver [la tabla](#secretos-y-variables). La GitHub App debe estar instalada en el repositorio.
+   Si el repositorio entrega un archivo por plataforma (`wakamiti-runtime`), define también `PACKAGE_DIST=true` (ver [package](#package)).
 5. **Retira lo anterior**, si lo había: el commit `#ready`, el `[unreleased]` escrito a mano y los workflows
    `init_release.yml` y `release.yml`.
 6. A partir de aquí, **no se edita a mano la versión del pom ni `CHANGELOG.md`**.
@@ -376,6 +415,8 @@ uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
 | `GPG_SECRET_KEY`, `GPG_SECRET_KEY_PASSWORD` | secret | Firma de los artefactos. |
 | `PACKAGES_URL` | variable | URL del repositorio Maven de GitHub Packages (snapshots y dependencias). |
 | `SONAR_HOST_URL` | variable | URL de SonarQube. |
+| `PACKAGE_DIST` | variable | `true` en los repositorios que entregan un archivo por plataforma (`wakamiti-runtime`): activa `package`. |
+| `PACKAGE_MATRIX` | variable | Opcional. JSON con las plataformas de `package` (por defecto, las cinco de la tabla). |
 
 La GitHub App debe estar instalada en los repositorios con permisos de *Contents* (lectura y escritura), *Pull requests*
 (lectura y escritura) y *Members* de la organización (lectura, para pedir la revisión del equipo `reviewers`).
@@ -508,6 +549,11 @@ Los comentarios del código están en inglés y la documentación en español.
   `develop`. Si `back_merge` abre un PR por conflicto, hasta que se resuelva hace falta un push a `develop` o lanzar
   `release_pr` a mano para recalcularlo.
 - **El JDK es el 25** (input `java-version` de la acción `setup-maven`).
-- **`package.yml`** (empaquetado nativo) es un borrador que no usa ningún caller; el lint lo ignora (`test/harness/lint.ignore`).
+- **`package` no se ha probado en GitHub real.** Los tests locales construyen un proyecto de ejemplo en Linux. Faltan por
+  verificar Windows (con `bash`), macOS y arm64, las etiquetas de los runners (`macos-15-intel` sustituye al retirado
+  `macos-13`) y la construcción real de `wakamiti-runtime`.
+- **El nombre del archivo depende de `os-maven-plugin`.** El módulo `wakamiti-dist` nombra el archivo con
+  `${os.detected.classifier}`. Si `wakamiti-parent` deja de cargar esa extensión (hay una revisión pendiente, #29, que la
+  comenta), los archivos de todas las plataformas se llamarían igual; `package` lo detecta y falla con *unresolved property*.
 - **Las pruebas tardan unos 40 minutos**: el servidor de caché local rechaza los guardados de `setup-java` y cada job
   vuelve a descargar Maven.
