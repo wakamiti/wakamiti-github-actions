@@ -1,0 +1,8 @@
+# Test caller: runs the back merge on demand (in production it runs after publish).
+name: Back merge (test)
+on:
+  workflow_dispatch:
+jobs:
+  back_merge:
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/back_merge.yml@v1
+    secrets: inherit

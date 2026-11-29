@@ -1,0 +1,72 @@
+#!/bin/bash
+#
+# Static checks of the workflows and actions. They need neither act nor Docker,
+# so they also run on the repository CI (requires yq v4).
+#
+# usage: lint [dir...]    directories to scan (default: /workflow/.github /workflows,
+#                         the paths inside the test container)
+#
+# Checks:
+#   - every file is valid YAML
+#   - third party actions are pinned to a commit SHA (this repository's own
+#     actions and workflows are referenced by the major tag)
+#   - every job has a timeout
+#   - jobs of reusable workflows declare their permissions
+#   - run scripts do not interpolate attacker controlled values (script injection)
+#
+dirs=("$@")
+[[ ${#dirs[@]} -eq 0 ]] && dirs=(/workflow/.github /workflows)
+
+errors=0
+error() { echo "ERROR: $1: $2"; errors=$((errors + 1)); }
+
+mapfile -t files < <(find "${dirs[@]}" -type f -name '*.yml' 2>/dev/null | sort -u)
+[[ ${#files[@]} -eq 0 ]] && { echo "ERROR: no workflow files found in: ${dirs[*]}"; exit 1; }
+
+IGNORE=$(dirname "$0")/lint.ignore
+for file in "${files[@]}"; do
+  # Files listed in lint.ignore (work in progress) are not checked
+  if [[ -f "$IGNORE" ]] && grep -v '^#' "$IGNORE" | grep -qxF "$(basename "$file")"; then
+    continue
+  fi
+  if ! yq e '.' "$file" >/dev/null 2>&1; then
+    error "$file" "invalid YAML"
+    continue
+  fi
+
+  # Pinned actions
+  while IFS= read -r uses; do
+    [[ -z "$uses" || "$uses" == "null" ]] && continue
+    [[ "$uses" == ./* ]] && continue
+    [[ "$uses" == wakamiti/wakamiti-github-actions/*@v[0-9]* ]] && continue
+    if ! [[ "$uses" =~ @[0-9a-f]{40}$ ]]; then
+      error "$file" "'$uses' is not pinned to a commit SHA"
+    fi
+  done < <(yq e '.. | select(tag == "!!map" and has("uses")) | .uses' "$file")
+
+  # Timeouts and permissions of the jobs
+  if yq e '.jobs' "$file" 2>/dev/null | grep -qv '^null$'; then
+    while IFS= read -r job; do
+      [[ -z "$job" ]] && continue
+      if [[ "$(yq e ".jobs.\"$job\" | has(\"runs-on\")" "$file")" == "true" ]]; then
+        [[ "$(yq e ".jobs.\"$job\" | has(\"timeout-minutes\")" "$file")" == "true" ]] || error "$file" "job '$job' has no timeout-minutes"
+        if [[ "$(yq e '.on | has("workflow_call")' "$file")" == "true" ]]; then
+          [[ "$(yq e ".jobs.\"$job\" | has(\"permissions\")" "$file")" == "true" ]] || error "$file" "job '$job' has no permissions"
+        fi
+      fi
+    done < <(yq e '.jobs | keys | .[]' "$file")
+  fi
+
+  # Script injection: values controlled by the author of a pull request or of a branch
+  while IFS= read -r run; do
+    if grep -qE '\$\{\{[^}]*(github\.event\.|github\.head_ref|github\.ref_name)' <<< "$run"; then
+      error "$file" "a run script interpolates an event value, pass it through env: $(grep -oE '\$\{\{[^}]*\}\}' <<< "$run" | grep -E 'github\.(event|head_ref|ref_name)' | head -n 1)"
+    fi
+  done < <(yq e '.. | select(tag == "!!map" and has("run")) | .run | @json' "$file")
+done
+
+if [[ $errors -gt 0 ]]; then
+  echo "$errors problem(s) found in ${#files[@]} file(s)."
+  exit 1
+fi
+echo "${#files[@]} files checked, no problems."

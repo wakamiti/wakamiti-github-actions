@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "urlPath": "/api/v3/repos/tester/5-deploy/releases",
+    "urlPathPattern": "/api/v3/repos/.*/.*/releases",
     "bodyPatterns": [
       {
         "matchesJsonPath": "$.name",
