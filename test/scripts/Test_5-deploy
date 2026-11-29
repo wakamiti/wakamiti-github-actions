@@ -18,6 +18,12 @@ teardown() {
     echo "ERROR: the tag '$tag' does not exist."
     exit 1
   fi
+  # develop is reopened with the next snapshot version
+  git checkout -q develop
+  if ! grep -q "<version>0.0.2-SNAPSHOT</version>" pom.xml; then
+    echo "ERROR: develop does not have the next snapshot version"
+    exit 1
+  fi
 }
 
 # --------------------------
