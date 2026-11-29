@@ -37,3 +37,15 @@ jobs:
     with:
       changelog: ${{ needs.status.outputs.changelog }}
       version: ${{ needs.status.outputs.version }}
+  # Reopens develop once a release has been published: merges main into develop
+  # and sets the next snapshot version.
+  back_merge:
+    name: Back merge
+    if: startsWith(github.event.pull_request.head.ref, 'release/')
+    needs: [deploy]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/back_merge.yml@v1
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: read
