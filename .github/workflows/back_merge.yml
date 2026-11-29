@@ -1,7 +1,9 @@
 #
-# This workflow reopens the development branch after a release has been
-# published: it merges the production branch (main) into develop and moves
-# develop to the next snapshot version.
+# Reopens the development branch after a release has been published: merges the
+# production branch (main) into develop and moves develop to the next snapshot
+# version (next patch).
+#
+# Used by: publish.yml, after a release/ pull request is merged.
 #
 # The merge is clean as long as nobody edits the project version or the
 # changelog by hand (see release_pr.yml). If it conflicts anyway, the merge is
@@ -9,9 +11,9 @@
 # opened so that a person can resolve it. The next snapshot version is not
 # set in that case.
 #
-# Requirements:
-#   - secrets.APP_ID and secrets.APP_KEY (GitHub App) allowed to push to the
-#     develop branch.
+# Inputs: from (default main) and into (default develop).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App allowed to push to develop).
 #
 on:
   workflow_call:

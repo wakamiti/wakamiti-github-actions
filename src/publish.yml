@@ -1,3 +1,7 @@
+# Caller: copy it to .github/workflows/publish.yml of the repository.
+#
+# Publishes the release when a release or hotfix pull request is merged into
+# main (or manually from main), and then reopens develop.
 name: Publish release
 on:
   workflow_dispatch:

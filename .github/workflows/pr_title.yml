@@ -1,7 +1,9 @@
 #
-# This workflow validates that the pull request title follows Conventional
-# Commits. With squash merge the title becomes the commit message, which feeds
-# the version bump and the changelog of the release (see release_pr.yml).
+# Validates that the pull request title follows Conventional Commits. With squash
+# merge the title becomes the commit message, which feeds the version bump and
+# the changelog of the release (see release_pr.yml).
+#
+# Used by: pr_title.yml (pull requests).
 #
 # A pull request that needs several changelog entries can list them in its
 # description, one per line, using the same format:

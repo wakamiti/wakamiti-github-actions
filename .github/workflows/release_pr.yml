@@ -1,7 +1,9 @@
 #
-# This workflow keeps an up to date release pull request (release/vX.Y.Z ->
-# main) built from the Conventional Commits merged into the source branch
-# (develop, or a hotfix branch) since the last tag.
+# Keeps an up to date release pull request (release/vX.Y.Z -> main) built from the
+# Conventional Commits merged into the source branch (develop, or a hotfix branch)
+# since the last tag.
+#
+# Used by: release_pr.yml (push to develop) and hotfix_pr.yml (push to hotfix/**).
 #
 # - The next version and the changelog section are computed with git-cliff
 #   (feat -> minor, fix -> patch, breaking change -> major).
@@ -14,9 +16,11 @@
 # Nobody edits the project version or the changelog by hand: this workflow
 # owns them. Merging the pull request is the decision to publish.
 #
-# Requirements:
-#   - secrets.APP_ID and secrets.APP_KEY (GitHub App) so that the push of the
-#     release branch triggers the downstream workflows.
+# Inputs: source (default develop), base (default main) and require_snapshot
+# (default true; hotfix branches have a released version).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App with Contents: write) so that
+# the push of the release branch triggers the downstream workflows.
 #
 on:
   workflow_call:

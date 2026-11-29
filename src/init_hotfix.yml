@@ -1,3 +1,6 @@
+# Caller: copy it to .github/workflows/init_hotfix.yml of the repository.
+#
+# Optional, manual: creates the branch hotfix/vX.Y.(Z+1) from main.
 name: Create Hotfix Branch
 on:
   workflow_dispatch:

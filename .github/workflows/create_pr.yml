@@ -1,11 +1,15 @@
 #
-# This workflow automates the creation of a Pull Request (PR) for new
-# release/hotfix branches.
+# Creates the pull request of a release branch (release/vX.Y.Z -> main), or
+# updates its title and description if it already exists. The description is the
+# changelog section of the version. Requests the review of the 'reviewers' team.
 #
-# Requirements:
-#   - gh CLI installed and authenticated.
-#   - jq installed for JSON manipulation.
-#   - secrets.GITHUB_TOKEN and secrets.API_TOKEN configured.
+# Used by: release_pr.yml.
+#
+# Inputs: head (release branch), changelog (file name) and base (default main).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App with Pull requests: write and
+# organization Members: read). Without the App it uses the deprecated secret
+# API_TOKEN (a personal token).
 #
 on:
   workflow_call:

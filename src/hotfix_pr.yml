@@ -1,3 +1,7 @@
+# Caller: copy it to .github/workflows/hotfix_pr.yml of the repository.
+#
+# Generates the release pull request of a hotfix on every push to a hotfix/**
+# branch (created from main).
 name: Hotfix Release PR
 on:
   push:
