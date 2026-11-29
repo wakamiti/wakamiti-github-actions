@@ -1,0 +1,11 @@
+#!/bin/bash
+# A pull request to develop only validates the code.
+source /test/harness/lib.sh
+
+init_repo snapshot
+event_pull_request opened false feat/something develop "feat: something"
+run_workflow pull_request validate
+assert_act_success
+assert_job validate_code success
+assert_job status skipped
+assert_job validate_version skipped

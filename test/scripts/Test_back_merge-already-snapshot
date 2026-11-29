@@ -1,0 +1,14 @@
+#!/bin/bash
+# Idempotent: develop already contains main and is at a snapshot version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+before=$(git rev-parse develop)
+event_dispatch
+
+run_workflow workflow_dispatch back_merge
+assert_act_success
+assert_log "already at snapshot version"
+
+inspect
+assert_eq "$(git -C "$INSPECT" rev-parse origin/develop)" "$before" "develop is untouched"

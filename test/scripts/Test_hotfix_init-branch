@@ -1,0 +1,19 @@
+#!/bin/bash
+# The manual hotfix initialization creates hotfix/vX.Y.(Z+1) from main with the next snapshot version.
+source /test/harness/lib.sh
+
+init_repo release
+tag_release v0.0.1
+event_dispatch '{"type": "hotfix"}'
+git checkout -q main
+run_workflow workflow_dispatch init_hotfix
+assert_act_success
+assert_job status success
+assert_job init_hotfix success
+
+assert_branch hotfix/v0.0.2
+inspect
+assert_contains "$(remote_message hotfix/v0.0.2)" "Prepare for the next patch iteration v0.0.2" "commit message"
+assert_eq "$(remote_version hotfix/v0.0.2)" "0.0.2-SNAPSHOT" "version"
+assert_eq "$(remote_ahead main hotfix/v0.0.2)" 1 "commits over main"
+assert_eq "$(remote_ahead hotfix/v0.0.2 main)" 0 "main commits not in the hotfix"

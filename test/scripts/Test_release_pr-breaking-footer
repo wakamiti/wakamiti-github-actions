@@ -1,0 +1,15 @@
+#!/bin/bash
+# A BREAKING CHANGE footer in the commit body also bumps the major version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v0.4.0
+commit "fix: change the default" "BREAKING CHANGE: the default is now false"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+
+assert_release_branch 1.0.0 develop
+assert_contains "$(remote_file release/v1.0.0 CHANGELOG.md)" "[**breaking**]" "changelog"

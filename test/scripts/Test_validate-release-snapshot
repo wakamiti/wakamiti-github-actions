@@ -1,0 +1,13 @@
+#!/bin/bash
+# A release pull request with a snapshot version is rejected.
+source /test/harness/lib.sh
+
+init_repo snapshot
+git checkout -q -b release/v0.0.1
+edit_commit "chore: release" CHANGELOG.md 's#\[unreleased\]#[0.0.1] - 2026-01-01#'
+push release/v0.0.1
+event_pull_request opened false release/v0.0.1 main "New version v0.0.1"
+run_workflow pull_request validate
+assert_act_failure
+assert_job validate_version failure
+assert_log "is a snapshot"

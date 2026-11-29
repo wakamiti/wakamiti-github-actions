@@ -1,0 +1,12 @@
+#!/bin/bash
+# A push to develop deploys the snapshot version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+nexus_delete wakamiti-github-actions
+event_push develop
+run_workflow push snapshot
+assert_act_success
+assert_job validate_code success
+assert_job build success
+assert_nexus_has wakamiti-github-actions

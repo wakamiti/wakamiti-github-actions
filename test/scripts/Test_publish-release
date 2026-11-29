@@ -1,0 +1,19 @@
+#!/bin/bash
+# Merging a release pull request deploys it, creates the tag and the GitHub
+# release, and reopens develop.
+source /test/harness/lib.sh
+
+init_repo release
+event_pull_request closed true release/v0.0.1 main "New version v0.0.1"
+git checkout -q main
+run_workflow pull_request publish
+assert_act_success
+assert_job validate_code success
+assert_job status success
+assert_job deploy success
+assert_job back_merge success
+
+assert_tag v0.0.1
+assert_mock_count 1 POST releases
+inspect
+assert_eq "$(remote_version develop)" "0.0.2-SNAPSHOT" "develop version"

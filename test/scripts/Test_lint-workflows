@@ -1,0 +1,5 @@
+#!/bin/bash
+# Static checks: valid YAML, pinned actions, timeouts, permissions and script injection.
+source /test/harness/lib.sh
+
+/test/harness/lint /workflow/.github /workflows

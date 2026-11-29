@@ -1,0 +1,12 @@
+#!/bin/bash
+# A hotfix cannot start from a snapshot version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+git checkout -q main
+event_dispatch '{"type": "hotfix"}'
+
+run_workflow workflow_dispatch init_hotfix
+assert_act_failure
+assert_log "is a snapshot"
+assert_no_branch hotfix/v0.0.2
