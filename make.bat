@@ -99,7 +99,7 @@ EXIT /B 0
     git init --initial-branch=main && git remote add origin https://github.com/wakamiti/%CUR_DIR% && git add -A && git -c user.name=act -c user.email=act@example.com commit -q -m workflows && git tag -f v1
     :: - act resolves composite actions in a cache dir named after their path
     cd ..
-    xcopy /q/i/y/s/e "wakamiti-%CUR_DIR%@v1" "wakamiti-%CUR_DIR%-.github-actions-setup-maven@v1"
+    for /d %%a in ("wakamiti-%CUR_DIR%@v1\.github\actions\*") do xcopy /q/i/y/s/e "wakamiti-%CUR_DIR%@v1" "wakamiti-%CUR_DIR%-.github-actions-%%~nxa@v1"
 EXIT /B 0
 
 
