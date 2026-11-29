@@ -14,6 +14,14 @@ syncs:
 #        dest: .github/workflows/publish.yml
 #      - src: src/release.yml
 #        dest: .github/workflows/release.yml
+#      - src: src/release_pr.yml
+#        dest: .github/workflows/release_pr.yml
+#      - src: src/pr_title.yml
+#        dest: .github/workflows/pr_title.yml
+#      - src: src/pull_request_template.md
+#        dest: .github/pull_request_template.md
+#      - src: src/CONTRIBUTING.md
+#        dest: CONTRIBUTING.md
       - src: src/snapshot.yml
         dest: .github/workflows/snapshot.yml
       - src: src/validate.yml
