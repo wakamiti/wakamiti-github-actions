@@ -12,6 +12,9 @@
 #   deleted; the ones of other sources are left alone. The source is recorded
 #   in the release commit (Release-Source trailer).
 # - If there is nothing to release, no pull request is kept open.
+# - If a release is merged into main but not tagged yet (it is being published,
+#   or its publication failed) it does nothing: the version would be computed
+#   from the previous tag and offer the commits being published again.
 #
 # Nobody edits the project version or the changelog by hand: this workflow
 # owns them. Merging the pull request is the decision to publish.
@@ -84,8 +87,28 @@ jobs:
           fetch-tags: true
           token: ${{ steps.app.outputs.token || github.token }}
 
+      # A release that is merged into main but has no tag yet is being published
+      # (the tag is the last thing deploy creates) or its publication failed.
+      # Computing a release now would start from the previous tag and offer the
+      # commits that are being published again, so nothing is done. The workflow
+      # runs again when develop is reopened after the release (back_merge).
+      - name: Check for a release in progress
+        id: inflight
+        run: |
+          last=$(git log origin/main --format=%s --grep='^chore(release): v' -n 1 || true)
+          if [[ -n "$last" ]]; then
+            version=${last#"chore(release): v"}
+            if ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+              echo "::notice::Release v$version is merged into main but not tagged yet (publish in progress or failed). Nothing is done; it runs again when develop is reopened."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
       # Sets up JDK, Maven caches and Maven settings.
       - name: Set up Maven
+        if: steps.inflight.outputs.skip != 'true'
         uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
         with:
           packages-url: ${{ vars.PACKAGES_URL }}
@@ -93,6 +116,7 @@ jobs:
       # Computes the next version and the changelog section.
       - name: Release notes
         id: notes
+        if: steps.inflight.outputs.skip != 'true'
         uses: wakamiti/wakamiti-github-actions/.github/actions/release-notes@v1
 
       # Regenerates the release branch from the source branch: sets the release
@@ -100,6 +124,7 @@ jobs:
       # branches.
       - name: Prepare release branch
         id: release
+        if: steps.inflight.outputs.skip != 'true'
         env:
           SOURCE: ${{ inputs.source }}
           REQUIRE_SNAPSHOT: ${{ inputs.require_snapshot }}
