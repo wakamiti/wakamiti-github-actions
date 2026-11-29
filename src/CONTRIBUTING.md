@@ -40,7 +40,7 @@ aquí; el detalle de los workflows está en
 
 - En `develop` se publica la versión `SNAPSHOT` y se actualiza el pull request de release (`release/vX.Y.Z` → `main`),
   con la versión y el changelog calculados a partir de los commits.
-- Fusionar ese pull request publica la versión (Maven Central, tag y GitHub Release) y devuelve `main` a `develop`, que
+- Fusionar ese pull request sube la versión a Maven Central (queda pendiente de publicar en el Central Portal), crea el tag y la GitHub Release y devuelve `main` a `develop`, que
   pasa a la siguiente `SNAPSHOT`. Revisa el pull request de release antes de fusionarlo: es la decisión de publicar.
 
 ## Versión y changelog

@@ -10,8 +10,11 @@
 # Needs: secrets CENTRAL_USER, CENTRAL_PASSWORD, GPG_SECRET_KEY and
 # GPG_SECRET_KEY_PASSWORD; the GITHUB_TOKEN needs contents: write.
 #
-# The deploy to Maven Central cannot be undone: the tag and release are created
-# after it.
+# With autoPublish=false (as configured in wakamiti-parent) the upload waits in
+# the Central Portal until someone publishes it by hand. The tag and the GitHub
+# release are created right after the upload, before that approval: if the
+# deployment is dropped in the Portal, delete the tag and the release before
+# trying again. Once published, a version cannot be undone.
 #
 on:
   workflow_call:

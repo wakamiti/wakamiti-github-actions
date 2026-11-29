@@ -64,7 +64,7 @@ flowchart TD
     B -->|"release_pr"| D["PR release/vX.Y.Z → main
         (se actualiza solo)"]
     D -->|"validate"| E{"¿Se fusiona?"}
-    E -->|"sí"| F["publish: Maven Central,
+    E -->|"sí"| F["publish: sube a Maven Central,
         tag y GitHub Release"]
     F --> G["back_merge: main → develop
         y siguiente SNAPSHOT"]
@@ -97,8 +97,9 @@ Un ejemplo completo, desde la última release `v1.0.0`:
 | 2 | (a la vez) | `release_pr` | El bot calcula la versión (`feat` → `1.1.0`), genera el changelog, crea la rama `release/v1.1.0` y abre (o actualiza) el PR a `main`. |
 | 3 | Llegan más cambios a `develop` | `snapshot`, `release_pr` | El PR de release se regenera: la versión puede subir (p. ej. un `feat!` lo pasa a `2.0.0`) y el changelog crece. |
 | 4 | El PR de release se abre o se actualiza | `validate` | Además de compilar, valida la release: versión no `SNAPSHOT`, tag inexistente y changelog sin `[unreleased]`. |
-| 5 | Revisas el PR de release y lo fusionas | `publish` | Se despliega en Maven Central, se crea el tag `v1.1.0` y la GitHub Release con el changelog. |
+| 5 | Revisas el PR de release y lo fusionas | `publish` | Se sube la release a Maven Central y se crea el tag `v1.1.0` y la GitHub Release con el changelog. Como `wakamiti-parent` usa `autoPublish=false`, el despliegue queda **pendiente de publicar a mano en el Central Portal** (paso 7). |
 | 6 | (a continuación) | `publish` → `back_merge` | Se fusiona `main` en `develop` y `develop` pasa a `1.1.1-SNAPSHOT`. |
+| 7 | Entras en el Central Portal y publicas el despliegue | (manual) | La versión pasa a ser pública en Maven Central. Es la aprobación humana final. |
 
 La versión `SNAPSHOT` de `develop` siempre es la siguiente *patch* de la última release (`1.1.1-SNAPSHOT`). Es solo
 provisional: la versión real de la próxima release la calcula `release_pr` a partir de los commits, no la lee del pom.
@@ -138,7 +139,7 @@ Cada fichero empieza con un comentario que explica qué hace, quién lo llama, s
 | `snapshot` | Despliega la `SNAPSHOT` a GitHub Packages, borrando antes las anteriores de esos paquetes. |
 | `release_pr` | Calcula versión y changelog, regenera `release/vX.Y.Z` y deja el PR actualizado. Ver [abajo](#release_pr). |
 | `create_pr` | Crea el PR de la rama de release (o actualiza su título y descripción si ya existe) y pide revisión al equipo `reviewers`. |
-| `deploy` | Despliega en Maven Central (firmado con GPG), crea el tag y la GitHub Release y sube los artefactos. **No es reversible.** |
+| `deploy` | Sube la release a Maven Central (firmada con GPG), crea el tag y la GitHub Release y sube los artefactos. Con `autoPublish=false` queda pendiente de publicar a mano en el Central Portal; una vez publicada, **no es reversible**. |
 | `back_merge` | Reabre `develop` tras una release. Ver [abajo](#back_merge). |
 | `pr_title` | Comprueba que el título del PR sigue Conventional Commits. |
 | `init_hotfix` | Opcional: crea la rama `hotfix/vX.Y.(Z+1)` desde `main`. |
@@ -236,7 +237,9 @@ flowchart LR
     subgraph SUB1 [ ]
         direction TB
         S1["Compilar y validar"]
-        S2["Desplegar en Maven Central"]
+        S2["Subir a Maven Central
+            (pendiente de publicar
+            a mano en el Portal)"]
         S3["Crear tag y GitHub Release"]
         S4["Fusionar main en develop"]
         S5["Siguiente SNAPSHOT"]
@@ -485,8 +488,13 @@ Los comentarios del código están en inglés y la documentación en español.
 - **Sin probar en GitHub real**: los tests locales (`act`) simulan la API de GitHub. Falta un ciclo completo en un
   repositorio de pruebas de la organización, sobre todo los eventos disparados por el token de la App y la publicación en
   Maven Central.
-- **Publicar en Maven Central no pide aprobación**: basta con fusionar el pull request de release. Se recomienda un
-  *Environment* de GitHub con revisores obligatorios para el job `deploy`.
+- **El tag y la release se crean antes de la aprobación en Maven Central.** Con `autoPublish=false` el despliegue espera en
+  el Central Portal a que alguien lo publique, y esa es la aprobación humana. Pero `deploy` crea el tag `vX.Y.Z` y la GitHub
+  Release justo después de subirlo, antes de que nadie lo apruebe. Si se descarta el despliegue en el Portal, hay que borrar
+  ese tag y esa release antes de reintentar (`validate_version` rechaza un tag que ya existe). Quedaría mejor crearlos solo
+  después de la publicación. Las pruebas locales usan `autoPublish=true` (sin Portal).
+- **Fusionar el PR de release no pide aprobación de GitHub** más allá de la revisión del propio PR. Se puede añadir un
+  *Environment* con revisores obligatorios para el job `deploy`.
 - **Carrera al publicar**: si un PR llega a `develop` mientras `publish` está desplegando, `release_pr` puede abrir un
   instante un PR de release obsoleto (calculado sin el tag nuevo). Se corrige solo con el siguiente push a `develop`, que lo
   regenera o lo cierra.
