@@ -1,0 +1,174 @@
+#
+# This workflow keeps an up to date release pull request (release/vX.Y.Z ->
+# main) built from the Conventional Commits merged into the source branch
+# (develop) since the last tag.
+#
+# - The next version and the changelog section are computed with git-cliff
+#   (feat -> minor, fix -> patch, breaking change -> major).
+# - The release branch is regenerated on every run from the source branch.
+#   Stale release branches (and their pull requests) are deleted.
+# - If there is nothing to release, no pull request is kept open.
+#
+# Nobody edits the project version or the changelog by hand: this workflow
+# owns them. Merging the pull request is the decision to publish.
+#
+# Requirements:
+#   - secrets.APP_ID and secrets.APP_KEY (GitHub App) so that the push of the
+#     release branch triggers the downstream workflows.
+#
+on:
+  workflow_call:
+    inputs:
+
+      # Branch where changes are integrated.
+      source:
+        type: string
+        required: false
+        default: develop
+
+      # Branch of the production code.
+      base:
+        type: string
+        required: false
+        default: main
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: read
+    concurrency:
+      group: release-pr
+      cancel-in-progress: true
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      head: ${{ steps.release.outputs.head }}
+      changelog: ${{ steps.release.outputs.changelog }}
+    steps:
+
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured) so that
+      # the pushed branch triggers the downstream workflows.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: write
+
+      # Full history and tags are required to compute the changes since the
+      # last release.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ steps.app.outputs.token || github.token }}
+
+      # Sets up JDK, Maven caches and Maven settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
+        with:
+          packages-url: ${{ vars.PACKAGES_URL }}
+
+      # Computes the next version and the changelog section.
+      - name: Release notes
+        id: notes
+        uses: wakamiti/wakamiti-github-actions/.github/actions/release-notes@v1
+
+      # Regenerates the release branch from the source branch: sets the release
+      # version, adds the changelog section and pushes it. Removes stale release
+      # branches.
+      - name: Prepare release branch
+        id: release
+        env:
+          SOURCE: ${{ inputs.source }}
+          HAS_CHANGES: ${{ steps.notes.outputs.has-changes }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          NOTES: ${{ steps.notes.outputs.notes-file }}
+        run: |
+          delete_release_branches() {
+            git ls-remote --heads origin 'release/*' | sed 's#.*refs/heads/##' | while read -r b; do
+              [[ "$b" == "${1:-}" ]] && continue
+              git push origin --delete "$b"
+            done
+          }
+
+          if [[ "$HAS_CHANGES" != 'true' ]]; then
+            echo "::notice::No releasable commits since the last tag."
+            delete_release_branches
+            exit 0
+          fi
+
+          CHANGELOG=$(ls | grep -i '^changelog\.md$' | head -n 1 || true)
+          if [[ -z "$CHANGELOG" ]]; then
+            echo "::error::CHANGELOG.md file does not exist."
+            exit 1
+          fi
+          current=$(./mvnw -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [[ "$current" != *-SNAPSHOT ]]; then
+            echo "::error::Version $current of $SOURCE is not a snapshot (is the previous release merged back?)."
+            exit 1
+          fi
+
+          branch="release/v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+
+          if [[ "$current" == "$(./mvnw -q help:evaluate -Dexpression=revision -DforceStdout)" ]]; then
+            ./mvnw versions:set-property -Dproperty=revision -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          else
+            ./mvnw versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          fi
+
+          # Inserts the new section before the first release and drops any
+          # hand written [unreleased] block, which this workflow replaces.
+          if grep -iq '^## \[unreleased\]' "$CHANGELOG"; then
+            echo "::warning::The hand written [unreleased] block of $CHANGELOG is replaced by the generated notes."
+          fi
+          awk -v notes="$NOTES" '
+            /^## \[/ {
+              skip = tolower($0) ~ /^## \[unreleased\]/
+              if (!done) {
+                while ((getline line < notes) > 0) print line
+                print ""
+                done = 1
+              }
+            }
+            !skip { print }
+            END {
+              if (!done) {
+                print ""
+                while ((getline line < notes) > 0) print line
+              }
+            }
+          ' "$CHANGELOG" > "$RUNNER_TEMP/changelog.new"
+          mv "$RUNNER_TEMP/changelog.new" "$CHANGELOG"
+
+          git add -A
+          git commit --message "chore(release): v$VERSION"
+          delete_release_branches "$branch"
+          git push --force origin "$branch"
+          {
+            echo "head=$branch"
+            echo "changelog=$CHANGELOG"
+          } >> "$GITHUB_OUTPUT"
+
+  # Creates the pull request, or updates it if it already exists.
+  pr:
+    name: Pull Request
+    needs: [prepare]
+    if: needs.prepare.outputs.head != ''
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/create_pr.yml@v1
+    secrets: inherit
+    with:
+      base: ${{ inputs.base }}
+      head: ${{ needs.prepare.outputs.head }}
+      changelog: ${{ needs.prepare.outputs.changelog }}
