@@ -1,0 +1,14 @@
+name: Release PR
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+permissions:
+  contents: write
+  pull-requests: write
+  packages: read
+jobs:
+  release_pr:
+    name: Release PR
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/release_pr.yml@v1
+    secrets: inherit
