@@ -1,0 +1,15 @@
+#!/bin/bash
+# With a tag, the project is built from the tag and the archive is attached to its release.
+source /test/harness/lib.sh
+
+init_repo dist
+tag_release v0.0.1
+git checkout -q main
+mock_release_by_tag v0.0.1
+event_dispatch '{"tag": "v0.0.1"}'
+run_workflow workflow_dispatch package
+assert_act_success
+assert_job package success
+assert_uploaded wakamiti-linux-x86_64.zip 1
+assert_mock_count 0 DELETE "releases/assets/[0-9]+"
+assert_log "Uploaded wakamiti-linux-x86_64.zip to v0.0.1"

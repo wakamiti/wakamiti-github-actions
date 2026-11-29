@@ -1,0 +1,17 @@
+#!/bin/bash
+# With PACKAGE_DIST enabled, a release pull request also builds the distribution
+# (nothing is uploaded).
+source /test/harness/lib.sh
+
+init_repo dist
+git checkout -q -b release/v0.0.1
+push release/v0.0.1
+event_pull_request opened false release/v0.0.1 main "New version v0.0.1"
+run_workflow pull_request validate \
+  --var PACKAGE_DIST=true \
+  --var 'PACKAGE_MATRIX={"include":[{"name":"linux-x64","os":"ubuntu-latest"}]}'
+assert_act_success
+assert_job validate_version success
+assert_job package success
+assert_log "Archive: target/wakamiti-linux-x86_64.zip"
+assert_uploaded wakamiti-linux-x86_64.zip 0

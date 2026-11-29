@@ -1,0 +1,14 @@
+#!/bin/bash
+# Running it again replaces the archive that is already attached to the release.
+source /test/harness/lib.sh
+
+init_repo dist
+tag_release v0.0.1
+git checkout -q main
+mock_release_by_tag v0.0.1 '[{"id": 77, "name": "wakamiti-linux-x86_64.zip"}, {"id": 78, "name": "other.zip"}]'
+event_dispatch '{"tag": "v0.0.1"}'
+run_workflow workflow_dispatch package
+assert_act_success
+assert_uploaded wakamiti-linux-x86_64.zip 1
+assert_mock_count 1 DELETE "releases/assets/77"
+assert_mock_count 0 DELETE "releases/assets/78"

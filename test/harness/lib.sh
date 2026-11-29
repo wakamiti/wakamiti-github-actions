@@ -172,9 +172,11 @@ event_dispatch() { # [inputs-json] [branch]
 
 # Runs a workflow with act. The workflow is a caller of src/ or a test caller of
 # test/resources/workflows/. The result is kept in ACT_RC and in the act log.
-#   run_workflow <push|pull_request|workflow_dispatch> <workflow>
+#   run_workflow <push|pull_request|workflow_dispatch> <workflow> [act options]
+# The options are passed to act, e.g. --var NAME=value for a repository variable.
 run_workflow() {
   local event=$1 workflow=$2 file
+  shift 2
   file=$WORKFLOWS_DIR/$workflow.yml
   [[ -f "$file" ]] || file=$TEST_WORKFLOWS_DIR/$workflow.yml
   [[ -f "$file" ]] || fail "workflow '$workflow' not found"
@@ -184,17 +186,20 @@ run_workflow() {
   act ${ACT_VERBOSE:+-vv} "$event" -C "$TARGET" -e "$(event_file)" -W "$file" \
     --env GIT_SERVER_URL="http://${ACTOR}:${TOKEN_ENC}@gitserver:3000" \
     --env GITHUB_REPOSITORY="${ACTOR}/${ID}" \
-    -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" > "$ACT_LOG" 2>&1
+    -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" "$@" > "$ACT_LOG" 2>&1
   ACT_RC=$?
   set -e
   grep -E '(Job succeeded|Job failed|Skipping job)' "$ACT_LOG" | sed 's/^/   /' || true
 }
 
-# Result of a job in the last run: success, failure, skipped or missing.
+# Result of a job in the last run: success, failure, skipped or missing. The
+# jobs of a matrix are named <job>-<n> by act, and the result is a failure if
+# any of them failed.
 job_result() {
-  if grep -qE "^\[$1\].*Job succeeded" "$ACT_LOG"; then echo success
-  elif grep -qE "^\[$1\].*Job failed" "$ACT_LOG"; then echo failure
-  elif grep -qE "^\[$1\].*Skipping job" "$ACT_LOG"; then echo skipped
+  local job="$1(-[0-9]+)?"
+  if grep -qE "^\[$job\].*Job failed" "$ACT_LOG"; then echo failure
+  elif grep -qE "^\[$job\].*Job succeeded" "$ACT_LOG"; then echo success
+  elif grep -qE "^\[$job\].*Skipping job" "$ACT_LOG"; then echo skipped
   else echo missing
   fi
 }
@@ -314,4 +319,31 @@ assert_nexus_has() { # artifactId
 
 assert_nexus_lacks() { # artifactId
   [[ -z "$(nexus_components "$1")" ]] || fail "'$1' must not be in the snapshot repository"
+}
+
+# ----------------------------------------------------------------------------
+# GitHub release assets
+# ----------------------------------------------------------------------------
+
+# The mock returns a release for a tag, whose assets are uploaded to this test's
+# repository: mock_release_by_tag <tag> [existing-assets-json]
+mock_release_by_tag() {
+  mock_stub "$(jq -n --arg u "/api/v3/repos/$ACTOR/$ID/releases/tags/$1" \
+    --arg upload "https://mockserver:8443/repos/$ACTOR/$ID/releases/1/assets{?name,label}" \
+    --arg tag "$1" --argjson assets "${2:-[]}" '{
+    priority: 1,
+    request: {method: "GET", urlPath: $u},
+    response: {status: 200, headers: {"Content-Type": "application/json"},
+               jsonBody: {id: 1, tag_name: $tag, upload_url: $upload, assets: $assets}}
+  }')"
+}
+
+# Number of times an asset was uploaded to the release: mock_uploads <file name>
+mock_uploads() {
+  jq -n --arg u "/repos/$ACTOR/$ID/releases/1/assets\\?name=$1" '{method: "POST", urlPattern: $u}' \
+    | curl -s -X POST "$MOCK/__admin/requests/count" -H 'Content-Type: application/json' -d @- | jq -r '.count'
+}
+
+assert_uploaded() { # file name, times
+  assert_eq "$(mock_uploads "$1")" "${2:-1}" "uploads of $1"
 }

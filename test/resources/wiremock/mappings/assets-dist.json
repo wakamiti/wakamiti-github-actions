@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/repos/.*/.*/releases/1/assets",
+    "queryParameters": {
+      "name": {
+        "matches": "wakamiti-.*\\.(zip|tar\\.gz)"
+      }
+    }
+  },
+  "response": {
+    "status": 201
+  }
+}

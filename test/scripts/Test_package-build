@@ -1,0 +1,11 @@
+#!/bin/bash
+# Without a tag the distribution is only built and checked: nothing is uploaded.
+source /test/harness/lib.sh
+
+init_repo dist
+event_dispatch '{"tag": ""}'
+run_workflow workflow_dispatch package
+assert_act_success
+assert_job package success
+assert_log "Archive: target/wakamiti-linux-x86_64.zip"
+assert_uploaded wakamiti-linux-x86_64.zip 0
