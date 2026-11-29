@@ -65,7 +65,8 @@ docker compose ps -a --services | while read svc; do
   docker compose logs -f "$svc" | grep -viE 'ping|healthcheck' > "/var/log/docker/$svc.log" 2>&1 &
 done
 
-# GPG
+# GPG. The key of a previous start (docker restart) is removed: its passphrase is lost.
+rm -rf ~/.gnupg
 PASSPHRASE=$(openssl rand -base64 -hex 10)
 cat > ~/gpg-batch.conf <<EOF
 Key-Type: RSA
