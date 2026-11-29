@@ -59,8 +59,11 @@ workflows:
 		(git -c user.name=act -c user.email=act@example.com commit -q -m workflows || true) && \
 		git tag -f v1 && \
 		cd .. && \
-		rm -rf "wakamiti-$(CUR_DIR)-.github-actions-setup-maven@v1" && \
-		cp -R "wakamiti-$(CUR_DIR)@v1" "wakamiti-$(CUR_DIR)-.github-actions-setup-maven@v1"
+		for action in $$(ls wakamiti-$(CUR_DIR)@v1/.github/actions); do \
+			dir="wakamiti-$(CUR_DIR)-.github-actions-$$action@v1"; \
+			rm -rf "$$dir"; \
+			cp -R "wakamiti-$(CUR_DIR)@v1" "$$dir"; \
+		done
 
 check:
 	@while [ "$$(docker inspect --format='{{.State.Health.Status}}' $(ACT_CONTAINER))" != "healthy" ]; do \
