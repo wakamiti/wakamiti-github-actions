@@ -41,6 +41,20 @@ jobs:
     with:
       changelog: ${{ needs.status.outputs.changelog }}
       version: ${{ needs.status.outputs.version }}
+  # Only for repositories that deliver an archive per platform (variable
+  # PACKAGE_DIST): builds them from the tag and attaches them to the release.
+  package:
+    name: Package
+    if: vars.PACKAGE_DIST == 'true'
+    needs: [status, deploy]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/package.yml@v1
+    secrets: inherit
+    permissions:
+      contents: write
+      packages: read
+    with:
+      tag: v${{ needs.status.outputs.version }}
+      matrix: ${{ vars.PACKAGE_MATRIX }}
   # Reopens develop once a release has been published: merges main into develop
   # and sets the next snapshot version.
   back_merge:

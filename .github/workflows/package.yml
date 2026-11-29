@@ -1,0 +1,119 @@
+#
+# Builds the distribution of a project that is delivered as an archive per
+# platform (wakamiti-runtime: the service and the CLI, with a reduced Java
+# runtime) and, optionally, attaches the archives to its GitHub release.
+#
+# The distribution contains native parts (the Go CLI and the jlink runtime), so
+# it cannot be cross compiled: the project is built on a runner of each
+# platform. Every leg builds the project (tests are skipped, validate_code runs
+# them; the integration test of the distribution does run: it starts the
+# distribution and runs the CLI) and checks that the archives
+# target/wakamiti-<os>-<arch>.zip or .tar.gz were produced.
+#
+# Used by: validate.yml (release pull requests, to check that every platform
+# builds before publishing) and publish.yml (after deploy, to attach the
+# archives to the release). Both only run it if the repository variable
+# PACKAGE_DIST is 'true'.
+#
+# Inputs:
+#   - tag: if set (vX.Y.Z), the project is built from that tag and the archives
+#     are attached to its GitHub release, replacing the ones with the same name.
+#     If empty, the archives are only built and checked.
+#   - matrix: JSON with the platforms, in the format of a job matrix. By default:
+#     linux x64 and arm64, windows x64 and macOS arm64 and x64. Every entry has a
+#     name (for the job) and the os of the runner.
+#
+# Needs: the GITHUB_TOKEN needs contents: write to attach the archives.
+#
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
+      matrix:
+        type: string
+        required: false
+        default: ''
+
+jobs:
+  package:
+    name: Package ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix != '' && inputs.matrix || '{"include":[{"name":"linux-x64","os":"ubuntu-latest"},{"name":"linux-arm64","os":"ubuntu-24.04-arm"},{"name":"windows-x64","os":"windows-latest"},{"name":"macos-arm64","os":"macos-14"},{"name":"macos-x64","os":"macos-15-intel"}]}') }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag }}
+    steps:
+
+      # With a tag, builds exactly what was released.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || '' }}
+
+      # Sets up JDK, Maven caches (including the JRI and the Go SDK) and Maven
+      # settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
+        with:
+          packages-url: ${{ vars.PACKAGES_URL }}
+          native-caches: true
+
+      # Builds the project. The archives are copied to target/ by the install
+      # phase.
+      - name: Build
+        run: ./mvnw -B -ntp clean install -DskipTests
+
+      # The build must have produced at least one archive, and its name must be
+      # resolved (an unresolved property would make every platform upload a file
+      # with the same name).
+      - name: Check the archives
+        run: |
+          shopt -s nullglob
+          files=(target/wakamiti-*.zip target/wakamiti-*.tar.gz)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No distribution archive (target/wakamiti-*.zip or target/wakamiti-*.tar.gz) was produced."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            if [[ "$file" == *'$'* ]]; then
+              echo "::error::The name of the archive '$file' has an unresolved property (is the os-maven-plugin extension available?)."
+              exit 1
+            fi
+            echo "Archive: $file ($(wc -c < "$file") bytes)"
+          done
+
+      # Attaches the archives to the release of the tag, replacing the ones with
+      # the same name (the job can be run again).
+      - name: Upload to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(target/wakamiti-*.zip target/wakamiti-*.tar.gz)
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+          upload_url=$(jq -r '.upload_url' <<< "$release" | sed 's/{?name,label}//')
+          for file in "${files[@]}"; do
+            name=$(basename "$file")
+            case "$name" in
+              *.zip) type=application/zip ;;
+              *) type=application/gzip ;;
+            esac
+            for id in $(jq -r --arg name "$name" '.assets[]? | select(.name == $name) | .id' <<< "$release"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id" > /dev/null
+            done
+            gh api "$upload_url?name=$name" -H "Content-Type: $type" --method POST --input "$file" > /dev/null
+            echo "Uploaded $name to $TAG"
+          done
