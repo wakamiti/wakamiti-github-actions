@@ -1,0 +1,27 @@
+#!/bin/bash
+# A release is merged into main but not tagged yet (publish is running): a push
+# to develop must not offer a new release, because it would be computed from
+# the previous tag and include the commits that are being published.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v0.1.0
+commit "feat: feature one"
+git checkout -q -b release/v0.2.0
+edit_commit "chore(release): v0.2.0" pom.xml 's#<version>0.0.1-SNAPSHOT</version>#<version>0.2.0</version>#'
+git checkout -q main
+git merge -q --no-ff release/v0.2.0 -m "Merge release/v0.2.0"
+git push -q "$REMOTE" main
+git checkout -q develop
+commit "feat: feature two, merged while publishing"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+assert_job prepare success
+assert_job pr missing
+assert_log "merged into main but not tagged yet"
+assert_no_branch release/v0.2.0
+assert_no_branch release/v0.3.0
+assert_mock_count 0 POST pulls
