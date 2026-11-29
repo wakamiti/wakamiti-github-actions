@@ -30,3 +30,14 @@ jobs:
       branch: ${{ github.event.pull_request.head.ref }}
       changelog: ${{ needs.status.outputs.changelog }}
       version: ${{ needs.status.outputs.version }}
+  # Only for repositories that deliver an archive per platform (variable
+  # PACKAGE_DIST): checks that every platform builds before publishing.
+  # It only runs after validate_version, that is, for release pull requests.
+  package:
+    name: Package
+    if: vars.PACKAGE_DIST == 'true'
+    needs: [validate_version]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/package.yml@v1
+    secrets: inherit
+    with:
+      matrix: ${{ vars.PACKAGE_MATRIX }}
