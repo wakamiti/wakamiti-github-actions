@@ -1,0 +1,24 @@
+#!/bin/bash
+# The release branch is regenerated: the stale one of develop is replaced when
+# the version changes; the ones of other sources are left alone.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v0.1.0
+git checkout -q -b release/v0.1.1 develop
+commit "chore(release): v0.1.1" "Release-Source: develop"
+push release/v0.1.1
+git checkout -q -b release/v0.1.9 develop
+commit "chore(release): v0.1.9" "Release-Source: hotfix/other"
+push release/v0.1.9
+git checkout -q develop
+commit "feat: now there is a feature"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+
+assert_release_branch 0.2.0 develop
+assert_no_branch release/v0.1.1
+assert_branch release/v0.1.9

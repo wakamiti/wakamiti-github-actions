@@ -1,7 +1,0 @@
-{
-  "repository": {
-    "name": "tester/repository2"
-  },
-  "ref": "refs/heads/main",
-  "head_commit": { "id": "abc123" }
-}

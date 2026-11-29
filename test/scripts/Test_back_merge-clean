@@ -1,0 +1,29 @@
+#!/bin/bash
+# After a release, main is merged into develop (no conflicts) and develop moves
+# to the next snapshot version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+commit "feat: a feature"
+git checkout -q -b release/v0.1.0
+edit_commit "chore(release): v0.1.0" pom.xml 's#<version>0.0.1-SNAPSHOT</version>#<version>0.1.0</version>#'
+edit_commit "chore: changelog" CHANGELOG.md 's#\[unreleased\]#[0.1.0] - 2026-01-01#'
+git checkout -q main
+git merge -q --no-ff release/v0.1.0 -m "Merge release/v0.1.0"
+git push -q local main
+tag_release v0.1.0
+git checkout -q develop
+commit "feat: work after the release cut"
+push develop
+event_dispatch
+
+run_workflow workflow_dispatch back_merge
+assert_act_success
+assert_job back_merge success
+
+inspect
+assert_eq "$(remote_ahead develop main)" 0 "main commits not in develop"
+assert_eq "$(remote_version develop)" "0.1.1-SNAPSHOT" "develop version"
+assert_contains "$(remote_file develop CHANGELOG.md)" "## [0.1.0] - 2026-01-01" "changelog"
+assert_contains "$(remote_message develop)" "prepare next development iteration 0.1.1-SNAPSHOT" "last commit"
+assert_mock_count 0 POST pulls

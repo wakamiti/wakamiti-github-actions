@@ -1,0 +1,22 @@
+#!/bin/bash
+# develop already contains main (merged by hand) but still has the release
+# version: only the next snapshot is set.
+source /test/harness/lib.sh
+
+init_repo snapshot
+edit_commit "chore(release): v0.1.0" pom.xml 's#<version>0.0.1-SNAPSHOT</version>#<version>0.1.0</version>#'
+push develop
+git checkout -q main
+git merge -q --ff-only develop
+git push -q local main
+tag_release v0.1.0
+git checkout -q develop
+event_dispatch
+
+run_workflow workflow_dispatch back_merge
+assert_act_success
+assert_log "already contains main"
+
+inspect
+assert_eq "$(remote_version develop)" "0.1.1-SNAPSHOT" "develop version"
+assert_eq "$(remote_ahead main develop)" 1 "only the snapshot commit"

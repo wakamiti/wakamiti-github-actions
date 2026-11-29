@@ -1,0 +1,13 @@
+#!/bin/bash
+# A release pull request to main also validates the release version and the changelog.
+source /test/harness/lib.sh
+
+init_repo release
+git checkout -q -b release/v0.0.1
+push release/v0.0.1
+event_pull_request opened false release/v0.0.1 main "New version v0.0.1"
+run_workflow pull_request validate
+assert_act_success
+assert_job validate_code success
+assert_job status success
+assert_job validate_version success

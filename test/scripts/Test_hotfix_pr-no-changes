@@ -1,0 +1,15 @@
+#!/bin/bash
+# A hotfix branch without user facing commits does not produce a release branch.
+source /test/harness/lib.sh
+
+init_repo release
+tag_release v0.0.1
+git checkout -q -b hotfix/fix-npe main
+commit "chore: prepare the hotfix"
+push hotfix/fix-npe
+
+event_push hotfix/fix-npe
+run_workflow push hotfix_pr
+assert_act_success
+assert_no_branch release/v0.0.2
+assert_mock_count 0 POST pulls

@@ -1,0 +1,13 @@
+#!/bin/bash
+# A release pull request for a version that already has a tag is rejected.
+source /test/harness/lib.sh
+
+init_repo release
+tag_release v0.0.1
+git checkout -q -b release/v0.0.1
+push release/v0.0.1
+event_pull_request opened false release/v0.0.1 main "New version v0.0.1"
+run_workflow pull_request validate
+assert_act_failure
+assert_job validate_version failure
+assert_log "The tag v0.0.1 already exists"
