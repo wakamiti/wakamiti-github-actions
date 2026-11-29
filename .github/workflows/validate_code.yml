@@ -67,10 +67,11 @@ jobs:
         env:
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_PROJECT_KEY: ${{ github.event.repository.name }}
         run: |
           ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
             -Dsonar.host.url=$SONAR_HOST_URL \
             -Dsonar.organization=wakamiti \
-            -Dsonar.projectKey=${{ github.event.repository.name }} \
+            -Dsonar.projectKey=$SONAR_PROJECT_KEY \
             ${{ inputs.extra_options }} \
             -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn
