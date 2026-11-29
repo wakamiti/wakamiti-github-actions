@@ -77,6 +77,15 @@ jobs:
           REPO: ${{ github.repository }}
           TEAM: 'reviewers'
         run: |
+          # If the pull request already exists, only refresh its title and body.
+          existing=$(gh api "/repos/$REPO/pulls?head=$ORG:$HEAD&state=open" --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "/repos/$REPO/pulls/$existing" \
+              -f title="$TITLE" \
+              -F body=@"$RUNNER_TEMP/pr-body.md" > /dev/null
+            echo "Updated pull request #$existing"
+            exit 0
+          fi
           PR=$(gh api -X POST "/repos/$REPO/pulls" \
             -f base="$BASE" \
             -f head="$HEAD" \
