@@ -101,7 +101,7 @@ jobs:
           fi
 
       - name: Remove old packages
-        uses: smartsquaregmbh/delete-old-packages@e207ebd412f87647d9c35325e270c2156318c51c # v0.8.1
+        uses: smartsquaregmbh/delete-old-packages@78421c4341be2a20cc4766902b4dc2925efa5117 # v1.0.0
         if: env.PACKAGES_TO_DELETE != ''
         continue-on-error: true
         with:
