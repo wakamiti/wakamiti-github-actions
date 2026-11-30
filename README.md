@@ -471,8 +471,8 @@ simulada.
 En Windows, `make` ejecuta `make.bat`, que admite los mismos comandos pero con el filtro como argumento (`make test release_pr`).
 Cada prueba se muestra en cuanto termina y al final hay un resumen; si alguna falla, el comando termina con error.
 
-Variables de entorno (dentro del contenedor): `JOBS` (pruebas en paralelo, por defecto 1; las que ejecutan el mismo workflow
-no pueden coincidir), `TEST_TIMEOUT` (segundos por prueba, 900) y `ACT_VERBOSE` (salida de depuración de act).
+Variables de entorno (dentro del contenedor): `JOBS` (grupos de pruebas en paralelo, por defecto 2), `TEST_TIMEOUT`
+(segundos por prueba, 900), `ACT_VERBOSE` (salida de depuración de act) y `ACT_NO_M2_CACHE=1` (no reutiliza la caché de Maven).
 Los logs quedan en `target/logs/test`: `<prueba>.log` (el script) y `<prueba>.act.log` (el workflow).
 
 ### Estructura
@@ -494,6 +494,19 @@ test/
 
 Los callers que se ejecutan son los de `src/`, igual que en producción. Cada prueba usa un repositorio propio
 (`tester/<nombre de la prueba>`), por lo que no interfieren entre sí ni dependen del orden.
+
+**Rapidez.** Dos mecanismos:
+
+- **Caché de Maven**: cada job de `act` es un contenedor nuevo, así que descargaría Maven y los plugins una y otra vez. Un
+  volumen por workflow (`act_m2_<workflow>`) conserva `~/.m2` entre jobs y entre ejecuciones (sobrevive a `make shutdown`).
+  Ahorra entre un 15 % y un 30 % de cada prueba. Para vaciarlo:
+  `docker exec act sh -c 'docker volume rm $(docker volume ls -q -f name=act_m2)'`.
+- **Paralelismo**: las pruebas que ejecutan el mismo workflow forman un grupo y van una tras otra (`act` nombra los
+  contenedores por workflow); los grupos distintos corren a la vez (`JOBS`, por defecto 2). Con 3 grupos, el contenedor de
+  6 GB se queda sin memoria y mata algún job (exit 137). Cada ejecución de `act` usa su propio puerto para el servidor de
+  artefactos, y las pruebas no escriben en el `~/.gitconfig` global.
+
+La suite completa (49 pruebas) tarda unos 35 minutos con `JOBS=2`.
 
 ### Escribir una prueba
 
@@ -586,5 +599,6 @@ Los comentarios del código y los mensajes de commit (Conventional Commits) est�
 ### Entorno de pruebas y configuración
 
 - **El JDK es el 25** (input `java-version` de la acción `setup-maven`).
-- **Las pruebas tardan unos 50 minutos** (49 pruebas): el servidor de caché local rechaza los guardados de `setup-java` y cada
-  job vuelve a descargar Maven. El modo paralelo (`JOBS`) no se ha validado.
+- **Las pruebas tardan unos 35 minutos** (49 pruebas, `JOBS=2`). Lo que queda es sobrecarga de cada job (arrancar el
+  contenedor, checkout, `setup-java`). El servidor de caché local de acciones rechaza con 401 los guardados de `setup-java`;
+  no hace falta arreglarlo porque la caché de Maven ya va por volumen.
