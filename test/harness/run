@@ -67,6 +67,25 @@ for patch in /test/resources/patches/*; do
   [[ -x "$patch" ]] && "$patch" >/dev/null 2>&1 || true
 done
 
+# Prints the result of a finished test (in a single write, so that parallel
+# tests do not interleave their output).
+report_test() {
+  local id=$1 rc secs out
+  read -r rc secs < "$LOG_DIR/$id.result"
+  if [[ "$rc" == 0 ]]; then
+    out=$(printf '[32m PASS[0m %-45s %4ss' "$id" "$secs")
+  else
+    out=$(printf '[31m FAIL[0m %-45s %4ss' "$id" "$secs")
+    [[ "$rc" == 124 ]] && out+="  (timeout)"
+    out+=$'
+'$(tail -n 15 "$LOG_DIR/$id.log" | sed 's/^/        /')
+    out+=$'
+'"        logs: $LOG_DIR/$id.log, $LOG_DIR/$id.act.log"
+  fi
+  printf '%s
+' "$out"
+}
+
 run_test() {
   local name=$1 id=${1#Test_} start end rc
   start=$(date +%s)
@@ -76,6 +95,8 @@ run_test() {
   echo "$rc $((end - start))" > "$LOG_DIR/$id.result"
   # Containers left by act for this test.
   docker ps -q --filter "ancestor=act-with-gh" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  # Shown as soon as the test finishes.
+  report_test "$id"
 }
 
 echo "Tests: ${#tests[@]} (jobs: $JOBS)"
@@ -98,17 +119,7 @@ for name in "${tests[@]}"; do
   id=${name#Test_}
   read -r rc secs < "$LOG_DIR/$id.result"
   total=$((total + secs))
-  if [[ "$rc" == 0 ]]; then
-    passed=$((passed + 1))
-    printf '\033[32m PASS\033[0m %-45s %4ss\n' "$id" "$secs"
-  else
-    failed=$((failed + 1))
-    printf '\033[31m FAIL\033[0m %-45s %4ss' "$id" "$secs"
-    [[ "$rc" == 124 ]] && printf '  (timeout)'
-    echo
-    tail -n 15 "$LOG_DIR/$id.log" | sed 's/^/        /'
-    echo "        logs: $LOG_DIR/$id.log, $LOG_DIR/$id.act.log"
-  fi
+  if [[ "$rc" == 0 ]]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
 done
 
 echo
