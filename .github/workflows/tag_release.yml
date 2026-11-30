@@ -1,0 +1,124 @@
+#
+# Creates the version tags of this repository, which the other repositories use
+# to reference its workflows (.../validate_code.yml@v1).
+#
+# - A version tag vX.Y.Z (immutable) on the commit of main. The version is the
+#   next one after the last tag, computed with git-cliff from the Conventional
+#   Commits (feat -> minor, fix -> patch). If there is no commit that counts
+#   for the changelog (chore, ci...), the patch version is bumped anyway: every
+#   change to the workflows is a new version.
+# - The major tag vX (floating), moved to that same commit. The repositories use
+#   this one, so they get every compatible change.
+# - A breaking change (!) would be a new major version. It is not created by
+#   itself, because the repositories on the previous major must not receive it:
+#   the workflow fails and has to be run manually with allow_major.
+#
+# If the commit already has a version tag (a repeated run) only the major tag
+# is checked. The first version is v1.0.0.
+#
+# Used by: release.yml, when something that the other repositories use changes
+# in main.
+#
+# Inputs: allow_major (default false).
+# Outputs: tag, the version tag of the commit.
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App with Contents: write), in case the
+# tags are protected. Without them it uses the GITHUB_TOKEN.
+#
+on:
+  workflow_call:
+    inputs:
+      allow_major:
+        type: boolean
+        required: false
+        default: false
+    outputs:
+      tag:
+        description: The version tag of the commit.
+        value: ${{ jobs.tag.outputs.tag }}
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+
+      - name: Check the branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The tags are only created from main."
+          exit 1
+
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured), for the
+      # case that the tags are protected.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: write
+
+      # Full history and tags are required to compute the changes since the last
+      # version.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ steps.app.outputs.token || github.token }}
+
+      # Only the version tags (vX.Y.Z) count: the major tag (vX) points to the same
+      # commit and would be taken as a version.
+      - name: Release notes
+        id: notes
+        uses: wakamiti/wakamiti-github-actions/.github/actions/release-notes@v1
+        env:
+          GIT_CLIFF__GIT__TAG_PATTERN: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+      - name: Create the tags
+        id: tag
+        env:
+          ALLOW_MAJOR: ${{ inputs.allow_major }}
+          HAS_CHANGES: ${{ steps.notes.outputs.has-changes }}
+          VERSION: ${{ steps.notes.outputs.version }}
+        run: |
+          last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          head_tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | head -n 1)
+
+          if [[ -n "$head_tag" ]]; then
+            # This commit already has a version: only the major tag is checked.
+            tag=$head_tag
+          elif [[ -z "$last" ]]; then
+            tag=v1.0.0
+          else
+            if [[ "$HAS_CHANGES" == 'true' ]]; then
+              tag="v$VERSION"
+            else
+              IFS=. read -r major minor patch <<< "${last#v}"
+              tag="v$major.$minor.$((patch + 1))"
+            fi
+            last_major=${last#v}; last_major=${last_major%%.*}
+            new_major=${tag#v}; new_major=${new_major%%.*}
+            if [[ "$new_major" != "$last_major" && "$ALLOW_MAJOR" != 'true' ]]; then
+              echo "::error::The commits since $last include a breaking change, which would be $tag. The repositories on v$last_major must not receive it: run this workflow manually with allow_major to create the new major."
+              exit 1
+            fi
+          fi
+
+          major=${tag#v}; major="v${major%%.*}"
+          if [[ -z "$head_tag" ]]; then
+            git tag "$tag"
+            git push origin "refs/tags/$tag"
+          fi
+          git tag -f "$major" "$tag"
+          git push --force origin "refs/tags/$major"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Version $tag (and $major) on $(git rev-parse --short HEAD)"

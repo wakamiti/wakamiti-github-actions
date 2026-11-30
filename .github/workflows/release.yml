@@ -1,0 +1,47 @@
+#
+# Publishes the changes of this repository: when something that the other
+# repositories use changes in main, it creates the version tags (tag_release.yml)
+# and then copies the callers of src/ to the repositories listed in
+# .github/syncs.yml (see jetersen/ghaction.file.sync). The callers reference the
+# workflows by the major tag, so the tag has to exist before they are copied.
+#
+# A breaking change needs a manual run with allow_major (see tag_release.yml).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App installed in those repositories).
+#
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      allow_major:
+        description: Create a new major version (breaking changes)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - 'src/**'
+      - '.github/syncs.yml'
+
+jobs:
+  tag:
+    name: Tag
+    uses: ./.github/workflows/tag_release.yml
+    secrets: inherit
+    permissions:
+      contents: write
+    with:
+      allow_major: ${{ inputs.allow_major || false }}
+
+  sync:
+    name: Sync callers
+    needs: [tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: jetersen/ghaction.file.sync@70a550c4e88b4b17bcab177b296bffb625e68cf8 # v1.0.0
+        with:
+          appId: ${{ secrets.APP_ID }}
+          privateKey: ${{ secrets.APP_KEY }}
