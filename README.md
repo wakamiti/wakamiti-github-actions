@@ -174,8 +174,8 @@ Los tags los crea `release.yml` al fusionar a `main` un cambio de `.github/workf
 Un cambio incompatible (`!`) **no** se publica solo en el mayor actual: el workflow falla y hay que lanzar *Release* a mano con
 `allow_major`, que crea `v2.0.0` y `v2` sin tocar `v1`.
 
-**Una sola vez, antes del primer merge a `main`**, hay que crear el tag `v1` a mano en `develop`
-(`git tag v1 && git push origin v1`): el propio workflow de tags usa `release-notes@v1` y no podría arrancar sin él.
+En el primer merge, antes de nada, `release.yml` crea `v1` si no hay ningún tag de versión: el workflow de tags usa
+`release-notes@v1` y no podría arrancar sin él. No hay que hacer nada a mano.
 
 | Nombre | Tipo | Uso |
 |---|---|---|
