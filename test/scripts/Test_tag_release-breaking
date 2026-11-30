@@ -1,0 +1,27 @@
+#!/bin/bash
+# A breaking change is not published in the current major by itself: it fails.
+# Run manually with allow_major it creates the new major and leaves v1 alone.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.0.0
+tag_release v1
+v1=$(remote_tag_sha v1)
+git checkout -q main
+commit "feat!: remove an input"
+push main
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_failure
+assert_log "allow_major"
+assert_no_tag v2.0.0
+assert_no_tag v2
+assert_eq "$(remote_tag_sha v1)" "$v1" "v1 does not move"
+
+event_dispatch '{"allow_major": "true"}'
+run_workflow workflow_dispatch tag_release
+assert_act_success
+assert_tag v2.0.0
+assert_tag_at v2.0.0 main
+assert_tag_at v2 main
+assert_eq "$(remote_tag_sha v1)" "$v1" "v1 still does not move"

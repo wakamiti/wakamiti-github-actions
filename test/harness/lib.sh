@@ -130,8 +130,10 @@ inspect() {
 
 remote_branches() { git ls-remote --heads "$REMOTE" | sed 's#.*refs/heads/##'; }
 remote_tags() { git ls-remote --tags "$REMOTE" | sed 's#.*refs/tags/##'; }
-remote_has_branch() { remote_branches | grep -qxF "$1"; }
-remote_has_tag() { remote_tags | grep -qxF "$1"; }
+# The list is captured first: grep -q stops at the first match, and with pipefail
+# the producer killed by SIGPIPE would make a found name look missing.
+remote_has_branch() { local list; list=$(remote_branches); grep -qxF "$1" <<< "$list"; }
+remote_has_tag() { local list; list=$(remote_tags); grep -qxF "$1" <<< "$list"; }
 
 # Content of a file in a branch of the git server: remote_file <branch> <path>
 remote_file() { git -C "$INSPECT" show "origin/$1:$2"; }
@@ -371,4 +373,16 @@ merge_release_to_main() {
   git checkout -q main
   git merge -q --no-ff "$branch" -m "Merge $branch"
   git push -q "$REMOTE" main
+}
+
+# ----------------------------------------------------------------------------
+# Tags
+# ----------------------------------------------------------------------------
+
+# Commit of a (lightweight) tag or of a branch in the git server.
+remote_tag_sha() { git ls-remote "$REMOTE" "refs/tags/$1" | cut -f1; }
+remote_branch_sha() { git ls-remote "$REMOTE" "refs/heads/$1" | cut -f1; }
+
+assert_tag_at() { # tag branch
+  assert_eq "$(remote_tag_sha "$1")" "$(remote_branch_sha "$2")" "commit of the tag $1"
 }

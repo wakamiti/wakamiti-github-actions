@@ -1,0 +1,20 @@
+#!/bin/bash
+# A feature creates the next minor version and moves the major tag; the previous
+# version tag stays where it was.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.0.0
+tag_release v1
+old=$(remote_tag_sha v1.0.0)
+git checkout -q main
+commit "feat: a new workflow"
+push main
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_success
+assert_tag v1.1.0
+assert_tag_at v1.1.0 main
+assert_tag_at v1 main
+assert_eq "$(remote_tag_sha v1.0.0)" "$old" "the previous version tag does not move"
+assert_no_tag v1.0.1

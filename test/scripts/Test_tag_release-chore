@@ -1,0 +1,17 @@
+#!/bin/bash
+# Changes that do not count for the changelog (chore, ci...) are still a new
+# version, because the repositories receive them: the patch version is bumped.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.0.0
+tag_release v1
+git checkout -q main
+commit "chore(deps): bump an action"
+push main
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_success
+assert_tag v1.0.1
+assert_tag_at v1.0.1 main
+assert_tag_at v1 main
