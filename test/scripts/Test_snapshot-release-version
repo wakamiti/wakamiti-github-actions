@@ -1,0 +1,12 @@
+#!/bin/bash
+# A non snapshot version in develop is not deployed.
+source /test/harness/lib.sh
+
+init_repo release
+nexus_delete wakamiti-github-actions
+event_push develop
+run_workflow push snapshot
+assert_act_success
+assert_job build success
+assert_log "non-snapshot version 0.0.1 deployment ignored"
+assert_nexus_lacks wakamiti-github-actions

@@ -1,0 +1,159 @@
+#!/bin/bash
+#
+# Runs the test scripts of /test/scripts and prints a summary.
+#
+# usage: run [--list] [pattern...]
+#
+#   pattern    Test script name or part of it ("release_pr" runs every test
+#              whose name contains it). Without patterns, all the tests run.
+#
+# environment:
+#   JOBS          Groups of tests to run at the same time (default 2; 3 needs more
+#                 than the 6 GB of the container). The tests that run the same
+#                 workflow form a group and run one after the other.
+#   TEST_TIMEOUT  Seconds allowed to each test (default 900).
+#   ACT_VERBOSE   Set it to get the debug output of act in its log.
+#
+# The exit code is not zero if any test fails.
+#
+LOG_DIR=/var/log/act
+SCRIPTS=/test/scripts
+JOBS=${JOBS:-2}
+TEST_TIMEOUT=${TEST_TIMEOUT:-900}
+export ACT_VERBOSE
+
+list_only=false
+patterns=()
+for arg in "$@"; do
+  if [[ "$arg" == "--list" ]]; then list_only=true; else patterns+=("$arg"); fi
+done
+
+# Selected tests, in name order.
+tests=()
+for f in "$SCRIPTS"/Test_*; do
+  name=$(basename "$f")
+  [[ "$name" == _* ]] && continue
+  if [[ ${#patterns[@]} -eq 0 ]]; then
+    tests+=("$name")
+    continue
+  fi
+  for p in "${patterns[@]}"; do
+    p=${p#Test_}
+    if [[ "$name" == *"$p"* ]]; then tests+=("$name"); break; fi
+  done
+done
+
+if $list_only; then
+  printf '%s\n' "${tests[@]}"
+  exit 0
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Error: Docker is not running." >&2
+  exit 1
+fi
+if [[ ${#tests[@]} -eq 0 ]]; then
+  echo "No tests found." >&2
+  exit 1
+fi
+
+mkdir -p "$LOG_DIR"
+rm -f "$LOG_DIR"/*.log "$LOG_DIR"/*.result
+
+# Mappings of the mock API are reloaded from files (drops stubs of previous runs).
+curl -s -X POST http://localhost:8080/__admin/mappings/reset >/dev/null || true
+
+# Checkout actions of the workflows are redirected to the local git server.
+for patch in /test/resources/patches/*; do
+  [[ -x "$patch" ]] && "$patch" >/dev/null 2>&1 || true
+done
+
+# Prints the result of a finished test (in a single write, so that parallel
+# tests do not interleave their output).
+report_test() {
+  local id=$1 rc secs out
+  read -r rc secs < "$LOG_DIR/$id.result"
+  if [[ "$rc" == 0 ]]; then
+    out=$(printf '[32m PASS[0m %-45s %4ss' "$id" "$secs")
+  else
+    out=$(printf '[31m FAIL[0m %-45s %4ss' "$id" "$secs")
+    [[ "$rc" == 124 ]] && out+="  (timeout)"
+    out+=$'
+'$(tail -n 15 "$LOG_DIR/$id.log" | sed 's/^/        /')
+    out+=$'
+'"        logs: $LOG_DIR/$id.log, $LOG_DIR/$id.act.log"
+  fi
+  printf '%s
+' "$out"
+}
+
+run_test() {
+  local name=$1 id=${1#Test_} start end rc
+  start=$(date +%s)
+  (cd "$SCRIPTS" && timeout "$TEST_TIMEOUT" bash "./$name") > "$LOG_DIR/$id.log" 2>&1
+  rc=$?
+  end=$(date +%s)
+  echo "$rc $((end - start))" > "$LOG_DIR/$id.result"
+  # Containers left by act for this test (with parallel tests they would be the
+  # containers of the other tests, so they are removed at the end).
+  [[ "$JOBS" -le 1 ]] && remove_act_containers
+  # Shown as soon as the test finishes.
+  report_test "$id"
+}
+
+remove_act_containers() {
+  docker ps -q --filter "ancestor=act-with-gh" | xargs -r docker rm -f >/dev/null 2>&1 || true
+}
+
+# The workflow a test runs (the second argument of its run_workflow). Tests that
+# run the same workflow cannot run at the same time, because act names the job
+# containers after the workflow; they form a group that runs one test after the
+# other. Different groups can run in parallel (JOBS).
+workflow_of() {
+  local workflow
+  workflow=$(grep -m1 -oE 'run_workflow[[:space:]]+[a-z_]+[[:space:]]+[A-Za-z_]+' "$SCRIPTS/$1" | awk '{print $3}')
+  echo "${workflow:-other}"
+}
+
+declare -A group_tests
+group_names=()
+for name in "${tests[@]}"; do
+  group=$(workflow_of "$name")
+  [[ -z "${group_tests[$group]:-}" ]] && group_names+=("$group")
+  group_tests[$group]+="$name "
+done
+
+run_group() {
+  local name
+  for name in ${group_tests[$1]}; do
+    run_test "$name"
+  done
+}
+
+echo "Tests: ${#tests[@]} in ${#group_names[@]} groups (jobs: $JOBS)"
+echo
+running=0
+for group in "${group_names[@]}"; do
+  run_group "$group" &
+  running=$((running + 1))
+  if [[ $running -ge $JOBS ]]; then
+    wait -n
+    running=$((running - 1))
+  fi
+done
+wait
+remove_act_containers
+
+passed=0
+failed=0
+total=0
+for name in "${tests[@]}"; do
+  id=${name#Test_}
+  read -r rc secs < "$LOG_DIR/$id.result"
+  total=$((total + secs))
+  if [[ "$rc" == 0 ]]; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
+done
+
+echo
+echo "Passed: $passed  Failed: $failed  Total time: ${total}s"
+[[ $failed -eq 0 ]]

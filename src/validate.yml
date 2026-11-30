@@ -1,33 +1,43 @@
+# Caller: copy it to .github/workflows/validate.yml of the repository.
+#
+# Validates every pull request: code (build, tests, SonarQube) and, for release or
+# hotfix pull requests to main, the version and the changelog.
 name: Validate New Code
 on:
   pull_request:
     types: [opened, synchronize, reopened]
 
 jobs:
-  config_maven:
-    name: Maven Configuration
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
   validate_code:
     name: Validate Code
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
     secrets: inherit
-    needs: config_maven
   status:
     if: github.event.pull_request.base.ref == 'main'
       && (startsWith(github.event.pull_request.head.ref, 'release/')
       || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@v1
     secrets: inherit
-    needs: [config_maven, validate_code]
+    needs: [validate_code]
     with:
       branch: ${{ github.event.pull_request.head.ref }}
   validate_version:
     name: Check version
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_version.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_version.yml@v1
     secrets: inherit
-    needs: [config_maven, status]
+    needs: [status]
     with:
       branch: ${{ github.event.pull_request.head.ref }}
       changelog: ${{ needs.status.outputs.changelog }}
       version: ${{ needs.status.outputs.version }}
+  # Only for repositories that deliver an archive per platform (variable
+  # PACKAGE_DIST): checks that every platform builds before publishing.
+  # It only runs after validate_version, that is, for release pull requests.
+  package:
+    name: Package
+    if: vars.PACKAGE_DIST == 'true'
+    needs: [validate_version]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/package.yml@v1
+    secrets: inherit
+    with:
+      matrix: ${{ vars.PACKAGE_MATRIX }}

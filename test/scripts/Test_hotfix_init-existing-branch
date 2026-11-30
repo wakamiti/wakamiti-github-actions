@@ -1,0 +1,18 @@
+#!/bin/bash
+# If the hotfix branch already exists, it fails and does NOT delete it in the rollback.
+source /test/harness/lib.sh
+
+init_repo release
+git checkout -q -b hotfix/v0.0.2 main
+commit "fix: work in progress"
+push hotfix/v0.0.2
+git checkout -q main
+event_dispatch '{"type": "hotfix"}'
+
+run_workflow workflow_dispatch init_hotfix
+assert_act_failure
+assert_job init_hotfix failure
+assert_log "Branch hotfix/v0.0.2 already exists"
+assert_branch hotfix/v0.0.2
+inspect
+assert_contains "$(remote_message hotfix/v0.0.2)" "work in progress" "the existing branch is untouched"

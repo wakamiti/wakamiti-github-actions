@@ -1,3 +1,7 @@
+# Caller: copy it to .github/workflows/snapshot.yml of the repository.
+#
+# Deploys the SNAPSHOT version on every push to develop that changes code or
+# dependencies.
 name: Deploy Snapshot
 on:
   push:
@@ -11,19 +15,14 @@ on:
       - '**/package-lock.json'
       - '**/yarn.lock'
 jobs:
-  config_maven:
-    name: Maven Configuration
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
   validate_code:
     name: Validate Code
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@main
-    needs: config_maven
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
     with:
       analyze: false
     secrets: inherit
   build:
     name: Deploy
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/snapshot.yml@main
-    needs: [config_maven, validate_code]
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/snapshot.yml@v1
+    needs: [validate_code]
     secrets: inherit

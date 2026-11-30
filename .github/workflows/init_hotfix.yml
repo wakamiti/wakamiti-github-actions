@@ -1,6 +1,13 @@
 #
-# This workflow automates the initialization of a new hotfix branch for a
-# Maven/Java project.
+# Optional helper to start a hotfix: creates the branch hotfix/vX.Y.(Z+1) from
+# main, with the next patch version as SNAPSHOT.
+#
+# Used by: init_hotfix.yml (caller), run manually. It is not required: a hotfix
+# branch can also be created by hand (hotfix/<name> from main). In both cases,
+# pushing to hotfix/** runs release_pr.yml, which generates the release.
+#
+# Inputs: version and revision (both come from status.yml, run on main).
+# Fails, without touching anything, if main is a SNAPSHOT or the branch exists.
 #
 on:
   workflow_call:
@@ -20,35 +27,37 @@ jobs:
   init_hotfix:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
 
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured) so that
+      # the pushed branch triggers the downstream workflows. Pushes made with
+      # the default GITHUB_TOKEN never trigger workflows.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: write
+
       # Checks out the repository code using the main branch
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          token: ${{ steps.app.outputs.token || github.token }}
 
-      # Sets up Java Development Kit (JDK) version 26
-      - name: Set up JDK
-        uses: actions/setup-java@v6
+      # Sets up JDK, Maven caches and Maven settings.
+      - name: Set up Maven
+        uses: wakamiti/wakamiti-github-actions/.github/actions/setup-maven@v1
         with:
-          distribution: 'temurin'
-          java-version: '26'
-          cache: 'maven'
-
-      # Caches Maven settings file to avoid re-downloading it.
-      - name: Cache Maven settings
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/settings.xml
-          key: settings-xml
-
-      # Caches Maven dependencies to reduce build time.
-      - name: Cache Maven packages
-        uses: actions/cache@v6
-        with:
-          path: ~/.m2/repository
-          key: maven-${{ hashFiles('**/pom.xml') }}
-          restore-keys: maven-
+          packages-url: ${{ vars.PACKAGES_URL }}
 
       # Validates version requirements, ensures the current version is not a
       # SNAPSHOT and increases the patch version from the latest version.
@@ -60,6 +69,10 @@ jobs:
           fi
           IFS='.' read -r MAJOR MINOR PATCH <<< "${{ inputs.version }}"
           version="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          if git ls-remote --exit-code --heads origin "hotfix/v$version" >/dev/null 2>&1; then
+            echo "::error::Branch hotfix/v$version already exists."
+            exit 1
+          fi
           echo "VERSION=$version" >> $GITHUB_ENV
 
       # Initializes mandatory Git configuration and creates a new branch for the
@@ -87,16 +100,19 @@ jobs:
           git add .
           git commit --message "Prepare for the next patch iteration v${{ env.VERSION }}"
           git push origin hotfix/v${{ env.VERSION }}
+          echo "BRANCH_PUSHED=true" >> "$GITHUB_ENV"
 
       # Rollback changes in case of failure.
-      # This step checks if the new branch created during the workflow exists.
-      # If it does, it switches back to the base branch, deletes the new branch
-      # locally, and removes it from the remote repository to ensure a clean state.
+      # Only touches the branch created by this run: the local branch is always
+      # deleted, the remote one only if this run pushed it (never a pre-existing
+      # branch).
       - name: Rollback changes
-        if: failure()
+        if: failure() && env.VERSION != ''
         run: |
-          if git show-ref --quiet refs/heads/hotfix/v${{ env.VERSION }}; then
+          if git show-ref --quiet "refs/heads/hotfix/v${VERSION}"; then
             git checkout main
-            git branch -D hotfix/v${{ env.VERSION }}
-            git push origin --delete hotfix/v${{ env.VERSION }} || true
+            git branch -D "hotfix/v${VERSION}"
+          fi
+          if [[ "${BRANCH_PUSHED}" == 'true' ]]; then
+            git push origin --delete "hotfix/v${VERSION}" || true
           fi

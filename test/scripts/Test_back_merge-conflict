@@ -1,0 +1,27 @@
+#!/bin/bash
+# If the merge conflicts (someone edited the version in develop) nothing is
+# forced: a pull request is opened and the next snapshot is not set.
+source /test/harness/lib.sh
+
+init_repo snapshot
+git checkout -q -b release/v0.1.0
+edit_commit "chore(release): v0.1.0" pom.xml 's#<version>0.0.1-SNAPSHOT</version>#<version>0.1.0</version>#'
+git checkout -q main
+git merge -q --no-ff release/v0.1.0 -m "Merge release/v0.1.0"
+git push -q local main
+tag_release v0.1.0
+git checkout -q develop
+edit_commit "chore: bump the version by hand" pom.xml 's#<version>0.0.1-SNAPSHOT</version>#<version>0.5.0-SNAPSHOT</version>#'
+push develop
+before=$(git rev-parse develop)
+event_dispatch
+
+run_workflow workflow_dispatch back_merge
+assert_act_success
+assert_log "conflicts"
+
+inspect
+assert_eq "$(git -C "$INSPECT" rev-parse origin/develop)" "$before" "develop is untouched"
+assert_branch merge/v0.1.0
+assert_eq "$(remote_version merge/v0.1.0)" "0.1.0" "version in the merge branch"
+assert_pr_created merge/v0.1.0 develop

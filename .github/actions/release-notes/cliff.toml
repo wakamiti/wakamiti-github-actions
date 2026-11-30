@@ -1,0 +1,55 @@
+# git-cliff configuration used by the release-notes action.
+# Docs: https://git-cliff.org/docs/configuration
+
+[changelog]
+# One release section, in the format expected by the release workflows
+# ("## [X.Y.Z] - YYYY-MM-DD").
+body = """
+{% if version %}\
+    ## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+    ## [unreleased]
+{% endif %}\
+{% for entry in commits | commit_groups(groups=commit_parsers_groups) %}
+    ### {{ entry.group | striptags | trim | upper_first }}
+    {% for commit in entry.commits %}
+        - {% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
+            {% if commit.breaking %}[**breaking**] {% endif %}\
+            {{ commit.message | upper_first }}\
+    {% endfor %}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+# Lines that are not conventional (PR template text, checklists...) are ignored.
+filter_unconventional = true
+# Every line of a squashed commit body is parsed as its own entry, so a PR can
+# add several changelog lines by listing them in its description.
+split_commits = true
+protect_breaking_commits = true
+# With split_commits a BREAKING CHANGE footer would be parsed on its own and lost,
+# so it is turned into a breaking entry (bumps the major version).
+commit_preprocessors = [
+    { pattern = '(?m)^BREAKING[ -]CHANGE: *', replace = 'refactor!: ' },
+]
+tag_pattern = "v[0-9].*"
+topo_order_commits = true
+sort_commits = "oldest"
+filter_commits = true
+commit_parsers = [
+    { message = "^feat", group = "<!-- 0 -->Added" },
+    { message = "^fix", group = "<!-- 1 -->Fixed" },
+    { message = "^perf", group = "<!-- 2 -->Changed" },
+    { message = "^refactor", group = "<!-- 2 -->Changed" },
+    { message = "^revert", group = "<!-- 3 -->Reverted" },
+    { message = "^doc", group = "<!-- 4 -->Documentation" },
+    # Not user facing: kept out of the changelog and out of the version bump.
+    { message = "^(chore|ci|test|style|build)", skip = true },
+]
+
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = true
+initial_tag = "v0.1.0"

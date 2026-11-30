@@ -1,0 +1,17 @@
+#!/bin/bash
+# A breaking change (! in the title) bumps the major version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.2.3
+commit "feat: a feature"
+commit "refactor(api)!: remove the legacy launcher"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+
+assert_release_branch 2.0.0 develop
+assert_contains "$(remote_file release/v2.0.0 CHANGELOG.md)" "[**breaking**] Remove the legacy launcher" "changelog"
+assert_pr_created release/v2.0.0

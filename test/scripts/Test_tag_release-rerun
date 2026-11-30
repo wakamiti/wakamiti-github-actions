@@ -1,0 +1,14 @@
+#!/bin/bash
+# A commit that already has a version tag does not get another one: only the
+# major tag is created if it is missing.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.0.0
+git checkout -q main
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_success
+assert_tag v1
+assert_tag_at v1 main
+assert_no_tag v1.0.1

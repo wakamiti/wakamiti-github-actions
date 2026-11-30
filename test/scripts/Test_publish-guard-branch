@@ -1,0 +1,12 @@
+#!/bin/bash
+# A merged pull request that is not a release or a hotfix never publishes.
+source /test/harness/lib.sh
+
+init_repo release
+event_pull_request closed true feat/something main "feat: something"
+git checkout -q main
+run_workflow pull_request publish
+assert_act_success
+assert_job deploy skipped
+assert_no_tag v0.0.1
+assert_mock_count 0 POST releases

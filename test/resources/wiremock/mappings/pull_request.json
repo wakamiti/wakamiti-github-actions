@@ -1,44 +1,19 @@
 {
+  "priority": 5,
   "request": {
     "method": "POST",
-    "urlPattern": "/api/v3/repos/.*/.*/pulls",
-    "bodyPatterns": [
-      {
-        "matchesJsonPath": "$.title",
-        "contains": "Release version v0.0.1"
-      },
-      {
-        "matchesJsonPath": "$.base",
-        "equalTo": "main"
-      },
-      {
-        "matchesJsonPath": "$.head",
-        "equalTo": "release/v0.0.1"
-      },
-      {
-        "matchesJsonPath": "$.body",
-        "contains": "Initial release."
-      }
-    ]
+    "urlPattern": "/api/v3/repos/.*/.*/pulls"
   },
   "response": {
     "status": 201,
     "jsonBody": {
       "id": 1,
-      "title": "Release version v0.0.1",
       "number": 1347,
+      "title": "Pull request",
       "user": {
         "login": "usuario",
         "id": 1
-      },
-      "body": "\nInitial release.",
-      "labels": [
-        {
-          "id": 208045946,
-          "name": "bug",
-          "description": "Something isn't working"
-        }
-      ]
+      }
     },
     "headers": {
       "Content-Type": "application/json",

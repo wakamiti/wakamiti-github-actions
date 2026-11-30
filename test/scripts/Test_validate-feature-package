@@ -1,0 +1,11 @@
+#!/bin/bash
+# A pull request that is not a release never builds the distribution, even with
+# PACKAGE_DIST enabled.
+source /test/harness/lib.sh
+
+init_repo dist
+event_pull_request opened false feat/something develop "feat: something"
+run_workflow pull_request validate --var PACKAGE_DIST=true
+assert_act_success
+assert_job validate_code success
+assert_job package skipped

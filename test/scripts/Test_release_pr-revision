@@ -1,0 +1,21 @@
+#!/bin/bash
+# The version is managed with the revision property; older changelog entries are kept.
+source /test/harness/lib.sh
+
+init_repo revision
+tag_release v0.1.0
+commit "feat: new feature"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+
+assert_release_branch 0.2.0 develop
+assert_contains "$(remote_file release/v0.2.0 pom.xml)" '<version>${revision}</version>' "pom version expression"
+changelog=$(remote_file release/v0.2.0 CHANGELOG.md)
+assert_contains "$changelog" "- Old entry" "older changelog entry"
+# The new section goes before the previous release
+new_line=$(grep -n '^## \[0.2.0\]' <<< "$changelog" | cut -d: -f1)
+old_line=$(grep -n '^## \[0.1.0\]' <<< "$changelog" | cut -d: -f1)
+[[ "$new_line" -lt "$old_line" ]] || fail "the new section must be before the previous release"

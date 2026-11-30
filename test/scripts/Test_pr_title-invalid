@@ -1,0 +1,12 @@
+#!/bin/bash
+# Titles that do not follow Conventional Commits are rejected.
+source /test/harness/lib.sh
+
+init_repo snapshot
+for title in "Update the documentation" "Feat: capitalized type" "fix:missing space" "feature(api): unknown type" "fix(): empty scope"; do
+  event_pull_request opened false feat/something develop "$title"
+  run_workflow pull_request pr_title
+  assert_act_failure
+  assert_job pr_title failure
+  assert_log "does not follow Conventional Commits"
+done

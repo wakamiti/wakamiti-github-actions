@@ -1,0 +1,34 @@
+#!/bin/bash
+# A feature in develop bumps the minor version. Entries come from PR titles and
+# from the lines of the PR description; chores and plain text are ignored.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v0.1.0
+commit "feat(api): add bulk export"
+commit "fix: handle empty steps"
+commit "chore: update tooling"
+commit "feat: squashed pull request" "feat(parser): second entry
+fix(parser): third entry
+- [ ] checklist text that is not conventional"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+assert_job prepare success
+assert_job pr success
+
+assert_release_branch 0.2.0 develop
+changelog=$(remote_file release/v0.2.0 CHANGELOG.md)
+for entry in "### Added" "### Fixed" "**api:** Add bulk export" "Handle empty steps" "Squashed pull request" "**parser:** Second entry" "**parser:** Third entry"; do
+  assert_contains "$changelog" "$entry" "changelog"
+done
+for entry in "Update tooling" "checklist text" "Initial release"; do
+  assert_not_contains "$changelog" "$entry" "changelog"
+done
+assert_log "hand written [unreleased] block"
+assert_eq "$(remote_ahead develop release/v0.2.0)" 1 "release commits over develop"
+assert_eq "$(remote_ahead release/v0.2.0 develop)" 0 "develop commits not in the release"
+assert_pr_created release/v0.2.0
+assert_mock_count 1 POST "pulls/1347/requested_reviewers"

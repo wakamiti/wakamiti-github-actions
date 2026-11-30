@@ -1,0 +1,14 @@
+#!/bin/bash
+# A (legacy named) hotfix pull request is also published; develop is not touched.
+source /test/harness/lib.sh
+
+init_repo release
+merge_release_to_main hotfix/v0.0.1
+event_pull_request closed true hotfix/v0.0.1 main "New version v0.0.1"
+run_workflow pull_request publish
+assert_act_success
+assert_job deploy success
+assert_job back_merge skipped
+assert_tag v0.0.1
+inspect
+assert_eq "$(remote_version develop)" "0.0.1" "develop version"

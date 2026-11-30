@@ -1,11 +1,15 @@
 #
-# This workflow automates the creation of a Pull Request (PR) for new
-# release/hotfix branches.
+# Creates the pull request of a release branch (release/vX.Y.Z -> main), or
+# updates its title and description if it already exists. The description is the
+# changelog section of the version. Requests the review of the 'reviewers' team.
 #
-# Requirements:
-#   - gh CLI installed and authenticated.
-#   - jq installed for JSON manipulation.
-#   - secrets.GITHUB_TOKEN and secrets.API_TOKEN configured.
+# Used by: release_pr.yml.
+#
+# Inputs: head (release branch), changelog (file name) and base (default main).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App with Pull requests: write and
+# organization Members: read). Without the App it uses the deprecated secret
+# API_TOKEN (a personal token).
 #
 on:
   workflow_call:
@@ -30,37 +34,68 @@ jobs:
   pr:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
     env:
       BASE: ${{ inputs.base }}
       HEAD: ${{ inputs.head }}
       CHANGELOG: ${{ inputs.changelog }}
+      APP_ID: ${{ secrets.APP_ID }}
     steps:
 
-      # Extracts branch type (release/hotfix) from HEAD, new version number from
-      # HEAD and the relevant changelog section for the new version.
+      # Generates a GitHub App token (when APP_ID/APP_KEY are configured) to
+      # create the pull request and request the team reviewers. Falls back to
+      # the deprecated API_TOKEN secret.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+          permission-members: read
+
+      # Checks out the repository code to read the changelog.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head }}
+
+      # Extracts the new version number from HEAD and writes the relevant
+      # changelog section to a file (never interpolated into shell code).
       - name: Recovery data
         run: |
-          TYPE=$(echo "${{ env.HEAD }}" | grep -oP '^(release|hotfix)')
-          NEW_VERSION=$(echo "${{ env.HEAD }}" | grep -oP '(?<=v)\d+\.\d+\.\d+')
-          BODY=$(sed -n "/^## \[$NEW_VERSION\]/,/^## \[/p" ${{ env.CHANGELOG }} | \
-            sed '/^## \[/d' | sed ':a;N;$!ba;s/\n/\\n/g')
-          echo "TITLE=New version v$NEW_VERSION" >> $GITHUB_ENV
-          echo "BODY=$BODY" >> $GITHUB_ENV
+          NEW_VERSION=$(printf '%s' "$HEAD" | grep -oP '(?<=v)\d+\.\d+\.\d+')
+          sed -n "/^## \[$NEW_VERSION\]/,/^## \[/p" "$CHANGELOG" \
+            | sed '/^## \[/d' > "$RUNNER_TEMP/pr-body.md"
+          echo "TITLE=New version v$NEW_VERSION" >> "$GITHUB_ENV"
 
       # Creates PR from release branch to main
       - name: create pull request
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.API_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.API_TOKEN }}
           ORG: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
           TEAM: 'reviewers'
         run: |
-          PR=$(gh api -X POST /repos/$REPO/pulls \
-            -F base='${{ env.BASE }}' \
-            -F head="${{ env.HEAD }}" \
-            -F title="${{ env.TITLE }}" \
-            -F body="${{ env.BODY }}" \
+          # If the pull request already exists, only refresh its title and body.
+          existing=$(gh api "/repos/$REPO/pulls?head=$ORG:$HEAD&state=open" --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "/repos/$REPO/pulls/$existing" \
+              -f title="$TITLE" \
+              -F body=@"$RUNNER_TEMP/pr-body.md" > /dev/null
+            echo "Updated pull request #$existing"
+            exit 0
+          fi
+          PR=$(gh api -X POST "/repos/$REPO/pulls" \
+            -f base="$BASE" \
+            -f head="$HEAD" \
+            -f title="$TITLE" \
+            -F body=@"$RUNNER_TEMP/pr-body.md" \
             --jq '.number')
-          data=$(gh api /orgs/$ORG/teams/$TEAM/members | jq -r 'map(.login)')
-          echo '{ "reviewers":$data }' | gh api -X POST /repos/$REPO/pulls/$PR/requested_reviewers --input -
+          logins=$(gh api "/orgs/$ORG/teams/$TEAM/members" --jq 'map(.login)')
+          jq -n --argjson reviewers "$logins" '{reviewers: $reviewers}' \
+            | gh api -X POST "/repos/$REPO/pulls/$PR/requested_reviewers" --input -

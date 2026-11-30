@@ -1,0 +1,16 @@
+#!/bin/bash
+# A fix creates the next patch version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.2.3
+tag_release v1
+git checkout -q main
+commit "fix: a bug in a workflow"
+push main
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_success
+assert_tag v1.2.4
+assert_tag_at v1.2.4 main
+assert_tag_at v1 main

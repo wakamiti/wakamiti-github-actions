@@ -1,0 +1,11 @@
+#!/bin/bash
+# Titles that follow Conventional Commits are accepted.
+source /test/harness/lib.sh
+
+init_repo snapshot
+for title in "feat(api): add bulk export" "fix: handle empty steps" "refactor(core)!: remove the old launcher" "chore(deps): bump a library"; do
+  event_pull_request opened false feat/something develop "$title"
+  run_workflow pull_request pr_title
+  assert_act_success
+  assert_job pr_title success
+done

@@ -1,0 +1,11 @@
+#!/bin/bash
+# The same for a (legacy named) hotfix pull request.
+source /test/harness/lib.sh
+
+init_repo release
+git checkout -q -b hotfix/v0.0.1
+push hotfix/v0.0.1
+event_pull_request opened false hotfix/v0.0.1 main "New version v0.0.1"
+run_workflow pull_request validate
+assert_act_success
+assert_job validate_version success

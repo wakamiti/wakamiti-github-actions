@@ -1,0 +1,11 @@
+# Caller: copy it to .github/workflows/pr_title.yml of the repository.
+#
+# Checks that the title of every pull request follows Conventional Commits.
+name: Validate PR title
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+jobs:
+  pr_title:
+    name: Validate title
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/pr_title.yml@v1

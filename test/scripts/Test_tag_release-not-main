@@ -1,0 +1,12 @@
+#!/bin/bash
+# The tags are only created from main.
+source /test/harness/lib.sh
+
+init_repo snapshot
+git checkout -q develop
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_failure
+assert_log "only created from main"
+assert_no_tag v1.0.0
+assert_no_tag v1

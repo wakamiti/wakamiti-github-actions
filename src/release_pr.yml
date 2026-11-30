@@ -1,0 +1,18 @@
+# Caller: copy it to .github/workflows/release_pr.yml of the repository.
+#
+# Keeps the release pull request (release/vX.Y.Z -> main) up to date on every push
+# to develop. Merging that pull request publishes the release.
+name: Release PR
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+permissions:
+  contents: write
+  pull-requests: write
+  packages: read
+jobs:
+  release_pr:
+    name: Release PR
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/release_pr.yml@v1
+    secrets: inherit

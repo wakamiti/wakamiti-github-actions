@@ -1,0 +1,12 @@
+# Test caller: runs the package workflow for one platform (in production the
+# callers are validate.yml and publish.yml, enabled by the PACKAGE_DIST variable).
+name: Package (test)
+on:
+  workflow_dispatch:
+jobs:
+  package:
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/package.yml@v1
+    secrets: inherit
+    with:
+      tag: ${{ github.event.inputs.tag }}
+      matrix: '{"include":[{"name":"linux-x64","os":"ubuntu-latest"}]}'

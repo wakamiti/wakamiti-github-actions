@@ -1,0 +1,12 @@
+#!/bin/bash
+# An archive whose name has an unresolved property (the os-maven-plugin extension
+# is missing) would be overwritten by every platform: it is an error.
+source /test/harness/lib.sh
+
+init_repo dist
+edit_commit "chore: break the archive name" pom.xml 's#wakamiti-linux-x86_64.zip#wakamiti-${os.detected.classifier}.zip#'
+push develop
+event_dispatch '{"tag": ""}'
+run_workflow workflow_dispatch package
+assert_act_failure
+assert_log "unresolved property"

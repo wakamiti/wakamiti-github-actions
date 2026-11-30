@@ -1,21 +1,19 @@
+# Caller: copy it to .github/workflows/init_hotfix.yml of the repository.
+#
+# Optional, manual: creates the branch hotfix/vX.Y.(Z+1) from main.
 name: Create Hotfix Branch
 on:
   workflow_dispatch:
 jobs:
-  config_maven:
-    name: Maven Configuration
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/maven.yml@main
-    secrets: inherit
   status:
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/status.yml@v1
     secrets: inherit
-    needs: config_maven
     with:
       branch: main
   init_hotfix:
-    uses: wakamiti/wakamiti-github-actions/.github/workflows/init_hotfix.yml@main
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/init_hotfix.yml@v1
     secrets: inherit
-    needs: [config_maven, status]
+    needs: [status]
     with:
       version: ${{ needs.status.outputs.version }}
       revision: ${{ needs.status.outputs.revision }}

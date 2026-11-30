@@ -1,0 +1,11 @@
+# Test caller: runs the version tags workflow on demand (in production it is called
+# by release.yml when main changes).
+name: Tag release (test)
+on:
+  workflow_dispatch:
+jobs:
+  tag:
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/tag_release.yml@v1
+    secrets: inherit
+    with:
+      allow_major: ${{ github.event.inputs.allow_major == 'true' }}

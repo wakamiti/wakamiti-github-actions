@@ -1,0 +1,13 @@
+#!/bin/bash
+# The first version of the repository is v1.0.0, and the major tag v1 points to it.
+source /test/harness/lib.sh
+
+init_repo snapshot
+git checkout -q main
+event_dispatch
+run_workflow workflow_dispatch tag_release
+assert_act_success
+assert_tag v1.0.0
+assert_tag v1
+assert_tag_at v1.0.0 main
+assert_tag_at v1 main

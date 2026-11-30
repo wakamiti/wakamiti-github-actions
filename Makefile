@@ -4,8 +4,12 @@ SSH_DIR := $(HOME)/.ssh
 CACHE_DIR := target/caches
 ACT_CONTAINER := act
 ACT_IMAGE := $(CUR_DIR)
+# Interactive only when there is a terminal (it fails in CI and in scripts)
+EXEC := docker exec $(shell [ -t 0 ] && echo -ti)
+# Tests to run: make test T=release_pr (part of the test name; all if empty)
+T :=
 
-.PHONY: all install test clean shutdown workflows list check
+.PHONY: all install test lint clean shutdown workflows list check
 
 all: install test shutdown
 
@@ -16,13 +20,13 @@ install: workflows
 	@if ! docker volume inspect act_docker > /dev/null 2>&1; then \
   		docker volume create act_docker; \
   	fi
-	docker run -d --privileged --name $(ACT_CONTAINER) -w /docker \
+	docker run -d --init --privileged --name $(ACT_CONTAINER) -w /docker \
 		-e DOCKER_DRIVER=overlay2 \
 		-e DOCKER_TLS_CERTDIR= \
 		--cpus="2.0" \
         --memory="6g" \
         --memory-swap="6g" \
-        --pids-limit=1024 \
+        --pids-limit=4096 \
 		-v $(PWD)/src:/workflows \
 		-v $(PWD)/test:/test \
 		-v $(PWD)/target/caches:/caches \
@@ -34,30 +38,41 @@ install: workflows
 		$(ACT_IMAGE)
 	$(MAKE) check
 
-test: clean
-	docker exec -ti $(ACT_CONTAINER) ./run
+test: workflows clean
+	$(EXEC) $(ACT_CONTAINER) ./run $(T)
+
+lint:
+	$(EXEC) $(ACT_CONTAINER) ./run lint
 
 list:
-	docker exec -ti $(ACT_CONTAINER) ./list
+	$(EXEC) $(ACT_CONTAINER) ./list
 
 clean:
-	docker exec -ti $(ACT_CONTAINER) ./clean
+	$(EXEC) $(ACT_CONTAINER) ./clean
 
 shutdown: clean
-	docker exec -ti $(ACT_CONTAINER) docker compose down || true
+	$(EXEC) $(ACT_CONTAINER) docker compose down || true
 	docker rm -f -v $(ACT_CONTAINER)
 	rm -rf target
 
 workflows:
-	@mkdir -p $(CACHE_DIR)/wakamiti-$(CUR_DIR)@main
-	cd $(CACHE_DIR)/wakamiti-$(CUR_DIR)@main && \
-		rm -rf * && \
+	@mkdir -p $(CACHE_DIR)/wakamiti-$(CUR_DIR)@v1
+	cd $(CACHE_DIR)/wakamiti-$(CUR_DIR)@v1 && \
+		rm -rf * .github && \
 		cp -r ../../../.github .github && \
 		git init --initial-branch=main && \
-		git remote add origin https://github.com/wakamiti/$(CUR_DIR)
+		(git remote add origin https://github.com/wakamiti/$(CUR_DIR) || true) && \
+		git add -A && \
+		(git -c user.name=act -c user.email=act@example.com commit -q -m workflows || true) && \
+		git tag -f v1 && \
+		cd .. && \
+		for action in $$(ls wakamiti-$(CUR_DIR)@v1/.github/actions); do \
+			dir="wakamiti-$(CUR_DIR)-.github-actions-$$action@v1"; \
+			rm -rf "$$dir"; \
+			cp -R "wakamiti-$(CUR_DIR)@v1" "$$dir"; \
+		done
 
 check:
-	@echo "⏳ Esperando a que act esté sano..."
 	@while [ "$$(docker inspect --format='{{.State.Health.Status}}' $(ACT_CONTAINER))" != "healthy" ]; do \
 		sleep 2; \
 		if [ "$$(docker inspect --format='{{.State.Health.Status}}' $(ACT_CONTAINER))" = "unhealthy" ]; then \

@@ -1,0 +1,85 @@
+#
+# Publishes the changes of this repository: when something that the other
+# repositories use changes in main, it creates the version tags (tag_release.yml)
+# and then copies the callers of src/ to the repositories listed in
+# .github/syncs.yml (see jetersen/ghaction.file.sync). The callers reference the
+# workflows by the major tag, so the tag has to exist before they are copied.
+#
+# The tag workflow uses the actions of this repository by the major tag (@v1),
+# which does not exist before the first release. The first job creates it if
+# there is no version tag at all, so nothing has to be done by hand.
+#
+# A breaking change needs a manual run with allow_major (see tag_release.yml).
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App installed in those repositories).
+#
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      allow_major:
+        description: Create a new major version (breaking changes)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - 'src/**'
+      - '.github/syncs.yml'
+
+jobs:
+  # Creates v1 on the current commit if the repository has no version tag. GitHub
+  # downloads the actions of a job before running it, so this has to be a job of
+  # its own, before the one that uses release-notes@v1.
+  bootstrap:
+    name: First major tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+    steps:
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app.outputs.token || github.token }}
+
+      - name: Create v1 if there are no version tags
+        run: |
+          if [[ -z "$(git ls-remote --tags origin 'refs/tags/v[0-9]*')" ]]; then
+            git tag v1
+            git push origin refs/tags/v1
+            echo "Created v1 on $(git rev-parse --short HEAD)"
+          fi
+
+  tag:
+    name: Tag
+    needs: [bootstrap]
+    uses: ./.github/workflows/tag_release.yml
+    secrets: inherit
+    permissions:
+      contents: write
+    with:
+      allow_major: ${{ inputs.allow_major || false }}
+
+  sync:
+    name: Sync callers
+    needs: [tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: jetersen/ghaction.file.sync@70a550c4e88b4b17bcab177b296bffb625e68cf8 # v1.0.0
+        with:
+          appId: ${{ secrets.APP_ID }}
+          privateKey: ${{ secrets.APP_KEY }}

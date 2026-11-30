@@ -1,0 +1,20 @@
+# Caller: copy it to .github/workflows/hotfix_pr.yml of the repository.
+#
+# Generates the release pull request of a hotfix on every push to a hotfix/**
+# branch (created from main).
+name: Hotfix Release PR
+on:
+  push:
+    branches: ['hotfix/**']
+permissions:
+  contents: write
+  pull-requests: write
+  packages: read
+jobs:
+  release_pr:
+    name: Release PR
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/release_pr.yml@v1
+    secrets: inherit
+    with:
+      source: ${{ github.ref_name }}
+      require_snapshot: false
