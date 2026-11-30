@@ -24,8 +24,9 @@ aquí; el detalle de los workflows está en
    | `docs`, `refactor`, `perf` | entrada en el changelog, versión patch |
    | `chore`, `ci`, `test`, `style`, `build` | no aparecen en el changelog ni suben versión |
 
-3. Se fusiona con **squash merge**: el título (y la descripción) del PR pasa a ser el mensaje del commit. (Solo el PR de
-   release se fusiona con *merge commit*.)
+3. Se fusiona con **squash merge** ("Squash and merge"): los commits de tu rama se convierten en uno, cuyo mensaje es el título
+   (y la descripción) del PR. Se fusionan con *merge commit* el PR de release y los PR `merge/...` que devuelven `main` a
+   `develop`, no los tuyos.
 4. Un PR debería hacer **un único cambio lógico**. Si no se puede dividir y necesita varias líneas en el changelog,
    añádelas en la descripción, una por línea y con el mismo formato:
 

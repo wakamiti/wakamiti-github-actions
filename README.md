@@ -126,7 +126,7 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
 2. `hotfix_pr` genera `release/vX.Y.Z` (versión *patch* si solo hay `fix`) y abre el PR a `main`.
 3. Revísalo y fusiónalo: `publish` despliega.
 4. `back_merge` intenta fusionar `main` en `develop`. Con un hotfix casi siempre hay conflicto de versión: se abre un PR
-   `merge/vX.Y.Z`; resuélvelo **conservando la `SNAPSHOT` de `develop`**.
+   `merge/vX.Y.Z`; resuélvelo **conservando la `SNAPSHOT` de `develop`** y fusiónalo con *merge commit*.
 
 ## Adoptar el flujo en un repositorio
 
@@ -137,8 +137,18 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
    `release.yml` de este repositorio (`.github/syncs.yml`).
 3. **Ajustes del repositorio**:
    - Permitir *squash* y *merge commit*, con "Default to pull request title and description".
-   - *Rulesets*: `develop` solo **squash**; `main` solo **merge commit**. El PR de release **debe** fusionarse con *merge commit*:
-     con *squash*, `release_pr` volvería a ofrecer commits ya publicados.
+   - *Rulesets* (el método se restringe por rama de destino): `main` solo **merge commit**; `develop` **squash** y **merge commit**.
+     Cada tipo de PR tiene su método:
+
+     | PR | Método |
+     |---|---|
+     | Feature, fix... → `develop` | **squash** (un commit con el título del PR) |
+     | `release/*` → `main` | **merge commit** |
+     | `merge/vX.Y.Z` → `develop` (lo abre `back_merge` por un conflicto) | **merge commit** |
+
+     Los dos últimos **deben** ser *merge commit*: con *squash*, los commits de `develop` o el tag de `main` no pasan a ser
+     ancestros, y `release_pr` volvería a ofrecer commits ya publicados. `develop` tiene que admitir *merge commit* por el PR
+     `merge/*`, y el ruleset no distingue tipos de PR: que los demás usen *squash* es una convención, no se puede imponer.
    - PR obligatorio y checks de `validate` y `pr_title` obligatorios en ambas. La GitHub App debe poder hacer push a `develop`.
 4. **Secretos y variables** (tabla de abajo). Un repo que entrega un archivo por plataforma define también `PACKAGE_DIST=true`.
 5. Retira lo anterior, si lo había: el commit `#ready`, el `[unreleased]` a mano y los workflows `init_release.yml` y `release.yml`.
@@ -153,7 +163,7 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
 | El PR de release no ejecuta `validate` | El push se hizo con el `GITHUB_TOKEN`, que no dispara workflows. Configura `APP_ID` y `APP_KEY`. |
 | `publish` falla en `deploy` con *not a merge commit* | El PR de release se fusionó con *squash* o *rebase*. No se ha desplegado nada: revierte esa fusión en `main` (con un PR) y vuelve a fusionar el PR de release con *merge commit*. |
 | La release incluye commits ya publicados | Un PR de release anterior se fusionó con *squash* antes de existir esta comprobación o con el ruleset desactivado. |
-| Se abrió un PR `merge/vX.Y.Z` hacia `develop` | `back_merge` encontró conflictos: resuélvelos y deja `develop` en la siguiente `SNAPSHOT`. |
+| Se abrió un PR `merge/vX.Y.Z` hacia `develop` | `back_merge` encontró conflictos: resuélvelos, deja `develop` en la siguiente `SNAPSHOT` y fusiónalo con *merge commit*. |
 | `validate_version` falla | Alguien editó `release/*` a mano o la versión ya tiene tag. La rama se regenera con el siguiente push a `develop`. |
 | `package` falla con *No distribution archive* o *unresolved property* | No hay archivo, o su nombre lleva `${os.detected.classifier}` sin resolver (falta la extensión `os-maven-plugin`). |
 
