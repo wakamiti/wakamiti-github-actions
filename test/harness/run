@@ -8,8 +8,9 @@
 #              whose name contains it). Without patterns, all the tests run.
 #
 # environment:
-#   JOBS          Tests to run at the same time (default 1). Tests that run the
-#                 same workflow cannot run at the same time.
+#   JOBS          Groups of tests to run at the same time (default 2; 3 needs more
+#                 than the 6 GB of the container). The tests that run the same
+#                 workflow form a group and run one after the other.
 #   TEST_TIMEOUT  Seconds allowed to each test (default 900).
 #   ACT_VERBOSE   Set it to get the debug output of act in its log.
 #
@@ -17,7 +18,7 @@
 #
 LOG_DIR=/var/log/act
 SCRIPTS=/test/scripts
-JOBS=${JOBS:-1}
+JOBS=${JOBS:-2}
 TEST_TIMEOUT=${TEST_TIMEOUT:-900}
 export ACT_VERBOSE
 
@@ -93,17 +94,47 @@ run_test() {
   rc=$?
   end=$(date +%s)
   echo "$rc $((end - start))" > "$LOG_DIR/$id.result"
-  # Containers left by act for this test.
-  docker ps -q --filter "ancestor=act-with-gh" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  # Containers left by act for this test (with parallel tests they would be the
+  # containers of the other tests, so they are removed at the end).
+  [[ "$JOBS" -le 1 ]] && remove_act_containers
   # Shown as soon as the test finishes.
   report_test "$id"
 }
 
-echo "Tests: ${#tests[@]} (jobs: $JOBS)"
+remove_act_containers() {
+  docker ps -q --filter "ancestor=act-with-gh" | xargs -r docker rm -f >/dev/null 2>&1 || true
+}
+
+# The workflow a test runs (the second argument of its run_workflow). Tests that
+# run the same workflow cannot run at the same time, because act names the job
+# containers after the workflow; they form a group that runs one test after the
+# other. Different groups can run in parallel (JOBS).
+workflow_of() {
+  local workflow
+  workflow=$(grep -m1 -oE 'run_workflow[[:space:]]+[a-z_]+[[:space:]]+[A-Za-z_]+' "$SCRIPTS/$1" | awk '{print $3}')
+  echo "${workflow:-other}"
+}
+
+declare -A group_tests
+group_names=()
+for name in "${tests[@]}"; do
+  group=$(workflow_of "$name")
+  [[ -z "${group_tests[$group]:-}" ]] && group_names+=("$group")
+  group_tests[$group]+="$name "
+done
+
+run_group() {
+  local name
+  for name in ${group_tests[$1]}; do
+    run_test "$name"
+  done
+}
+
+echo "Tests: ${#tests[@]} in ${#group_names[@]} groups (jobs: $JOBS)"
 echo
 running=0
-for name in "${tests[@]}"; do
-  run_test "$name" &
+for group in "${group_names[@]}"; do
+  run_group "$group" &
   running=$((running + 1))
   if [[ $running -ge $JOBS ]]; then
     wait -n
@@ -111,6 +142,7 @@ for name in "${tests[@]}"; do
   fi
 done
 wait
+remove_act_containers
 
 passed=0
 failed=0

@@ -32,6 +32,10 @@ STUBS=()
 
 mkdir -p "$LOG_DIR"
 
+# Every directory is safe for git, without writing the global config file (tests
+# that run in parallel would fight over its lock).
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+
 _cleanup() {
   local id
   for id in "${STUBS[@]:-}"; do
@@ -73,7 +77,6 @@ init_repo() { # workdir
   cp -dR "/test/resources/workdirs/$1/." "$TARGET/"
   cd "$TARGET"
   git init --initial-branch=main --quiet
-  git config --global --add safe.directory "$TARGET"
   git remote add local "$REMOTE"
   git remote add origin "$REMOTE_INTERNAL"
   git add .
@@ -108,7 +111,6 @@ clone_repo() {
   rm -rf "$TARGET"
   git clone -q "$REMOTE" "$TARGET"
   cd "$TARGET"
-  git config --global --add safe.directory "$TARGET"
   git remote add internal "$REMOTE_INTERNAL"
   git checkout -q "$1"
 }
@@ -182,11 +184,20 @@ run_workflow() {
   [[ -f "$file" ]] || fail "workflow '$workflow' not found"
   step "run $workflow ($event)"
   cd "$TARGET"
+  # The job containers are new for every job: a volume keeps ~/.m2 (the Maven
+  # distribution of the wrapper, plugins and dependencies) between jobs and tests.
+  # One volume per workflow: the tests of a workflow run one after the other, so
+  # two jobs never write the same Maven repository at the same time.
+  # ACT_NO_M2_CACHE=1 disables it, to test with a clean Maven repository.
+  # act starts an artifact server per run on a fixed port: tests in parallel need their own.
+  local port=$((34600 + $(cksum <<< "$ID" | cut -d' ' -f1) % 5000))
+  local m2=(--container-options "-v act_m2_${workflow}:/root/.m2")
+  [[ -n "${ACT_NO_M2_CACHE:-}" ]] && m2=()
   set +e
   act ${ACT_VERBOSE:+-vv} "$event" -C "$TARGET" -e "$(event_file)" -W "$file" \
     --env GIT_SERVER_URL="http://${ACTOR}:${TOKEN_ENC}@gitserver:3000" \
     --env GITHUB_REPOSITORY="${ACTOR}/${ID}" \
-    -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" "$@" > "$ACT_LOG" 2>&1
+    -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" --artifact-server-port "$port" "${m2[@]}" "$@" > "$ACT_LOG" 2>&1
   ACT_RC=$?
   set -e
   grep -E '(Job succeeded|Job failed|Skipping job)' "$ACT_LOG" | sed 's/^/   /' || true
