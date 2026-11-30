@@ -3,7 +3,7 @@
 source /test/harness/lib.sh
 
 init_repo release
-git checkout -q main
+merge_release_to_main
 event_dispatch
 run_workflow workflow_dispatch publish
 assert_act_success

@@ -358,3 +358,17 @@ mock_uploads() {
 assert_uploaded() { # file name, times
   assert_eq "$(mock_uploads "$1")" "${2:-1}" "uploads of $1"
 }
+
+# Simulates what GitHub does when a release pull request is merged with a merge
+# commit: the release branch (one commit over main) is merged into main with a
+# merge commit and main is pushed. Leaves the working copy on main.
+#   merge_release_to_main [release branch]
+merge_release_to_main() {
+  local branch=${1:-release/v0.0.1}
+  cd "$TARGET"
+  git checkout -q -b "$branch" main
+  commit "chore(release): ${branch#*/}"
+  git checkout -q main
+  git merge -q --no-ff "$branch" -m "Merge $branch"
+  git push -q "$REMOTE" main
+}

@@ -1,0 +1,17 @@
+#!/bin/bash
+# A release pull request that was squashed (the tip of main has a single parent)
+# is not published: it fails before deploying, when nothing is irreversible yet.
+source /test/harness/lib.sh
+
+init_repo release
+git checkout -q main
+commit "New version v0.0.1 (#1)"
+git push -q "$REMOTE" main
+event_pull_request closed true release/v0.0.1 main "New version v0.0.1"
+
+run_workflow pull_request publish
+assert_act_failure
+assert_job deploy failure
+assert_log "not a merge commit"
+assert_no_tag v0.0.1
+assert_mock_count 0 POST releases

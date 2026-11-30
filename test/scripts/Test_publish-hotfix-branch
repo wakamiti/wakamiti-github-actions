@@ -3,8 +3,8 @@
 source /test/harness/lib.sh
 
 init_repo release
+merge_release_to_main hotfix/v0.0.1
 event_pull_request closed true hotfix/v0.0.1 main "New version v0.0.1"
-git checkout -q main
 run_workflow pull_request publish
 assert_act_success
 assert_job deploy success
