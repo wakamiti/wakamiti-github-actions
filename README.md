@@ -382,6 +382,8 @@ distintos).
 | El título del PR se rechaza | No sigue `tipo(alcance)?: resumen`. Ver [las convenciones](#convenciones-commits-pull-requests-y-changelog). |
 | La versión de la release no es la esperada | Se calcula con los commits desde el último tag. Revisa los títulos (`feat`/`fix`/`!`) y prueba en local con `git cliff` (ver `release_pr`). |
 | `publish` no hizo nada | Es la protección: el PR no estaba fusionado, o no venía de `release/*` ni `hotfix/*`, o se lanzó a mano fuera de `main`. |
+| `package` falla con *No distribution archive* | La construcción no dejó ningún `target/wakamiti-*.zip` ni `.tar.gz`. Mira el log de `Build` de esa plataforma. |
+| `package` falla con *unresolved property* | El nombre del archivo lleva `${os.detected.classifier}` sin resolver: falta la extensión `os-maven-plugin` (ver [limitaciones](#limitaciones-conocidas)). |
 | Un workflow falla con *reference not found* al probar en local | Falta la caché de `act` de `.github/actions`. Ejecuta `make workflows`. |
 
 
@@ -466,6 +468,9 @@ simulada.
 | `make clean` | Elimina los repositorios de las pruebas y los contenedores de act. |
 | `make shutdown` | Elimina el contenedor de `act` y la carpeta `target`. |
 
+En Windows, `make` ejecuta `make.bat`, que admite los mismos comandos pero con el filtro como argumento (`make test release_pr`).
+Cada prueba se muestra en cuanto termina y al final hay un resumen; si alguna falla, el comando termina con error.
+
 Variables de entorno (dentro del contenedor): `JOBS` (pruebas en paralelo, por defecto 1; las que ejecutan el mismo workflow
 no pueden coincidir), `TEST_TIMEOUT` (segundos por prueba, 900) y `ACT_VERBOSE` (salida de depuración de act).
 Los logs quedan en `target/logs/test`: `<prueba>.log` (el script) y `<prueba>.act.log` (el workflow).
@@ -475,14 +480,14 @@ Los logs quedan en `target/logs/test`: `<prueba>.log` (el script) y `<prueba>.ac
 ```
 test/
 ├── harness/
-│   ├── run              ejecuta las pruebas y muestra el resumen
+│   ├── run              ejecuta las pruebas y muestra cada resultado y un resumen
 │   ├── lib.sh           funciones comunes de las pruebas
 │   ├── lint             comprobaciones estáticas
-│   └── lint.ignore      workflows en desarrollo que no se comprueban
+│   └── lint.ignore      workflows en desarrollo que no se comprueban (ahora vacío)
 ├── scripts/             una prueba por caso: Test_<área>-<caso>
 └── resources/
-    ├── workdirs/        proyectos Maven de ejemplo (snapshot, release, revision)
-    ├── workflows/       callers solo para pruebas (p. ej. back_merge)
+    ├── workdirs/        proyectos Maven de ejemplo (snapshot, release, revision, dist)
+    ├── workflows/       callers solo para pruebas (back_merge y package)
     ├── wiremock/        respuestas de la API de GitHub simulada
     └── patches/         redirigen los checkout al servidor git local
 ```
@@ -530,30 +535,56 @@ Los cambios aquí afectan a todos los proyectos, así que:
 4. Fusiona a `main` y mueve el tag `v1` (ver [Uso, versionado y secretos](#uso-versionado-y-secretos)): hasta entonces
    los repositorios siguen usando la versión anterior.
 
-Los comentarios del código están en inglés y la documentación en español.
+Los comentarios del código y los mensajes de commit (Conventional Commits) están en inglés, y la documentación en español.
 
 ## Limitaciones conocidas
 
-- **Hotfix**: la devolución a `develop` siempre requiere una persona (casi siempre hay conflicto de versión).
-- **Sin probar en GitHub real**: los tests locales (`act`) simulan la API de GitHub. Falta un ciclo completo en un
-  repositorio de pruebas de la organización, sobre todo los eventos disparados por el token de la App y la publicación en
-  Maven Central.
+### Publicación
+
 - **El tag y la release se crean antes de la aprobación en Maven Central.** Con `autoPublish=false` el despliegue espera en
   el Central Portal a que alguien lo publique, y esa es la aprobación humana. Pero `deploy` crea el tag `vX.Y.Z` y la GitHub
   Release justo después de subirlo, antes de que nadie lo apruebe. Si se descarta el despliegue en el Portal, hay que borrar
   ese tag y esa release antes de reintentar (`validate_version` rechaza un tag que ya existe). Quedaría mejor crearlos solo
   después de la publicación. Las pruebas locales usan `autoPublish=true` (sin Portal).
-- **Fusionar el PR de release no pide aprobación de GitHub** más allá de la revisión del propio PR. Se puede añadir un
+- **Fusionar el PR de release no pide más aprobación en GitHub** que la revisión del propio PR. Se puede añadir un
   *Environment* con revisores obligatorios para el job `deploy`.
+- **El nombre del archivo de `package` depende de `os-maven-plugin`.** El módulo `wakamiti-dist` nombra el archivo con
+  `${os.detected.classifier}`. Si `wakamiti-parent` deja de cargar esa extensión (hay una revisión pendiente, #29, que la
+  comenta), los archivos de todas las plataformas se llamarían igual; `package` lo detecta y falla con *unresolved property*.
+
+### Flujo de ramas
+
+- **Hotfix**: la devolución a `develop` siempre requiere una persona (casi siempre hay conflicto de versión).
+- **El método de fusión no se valida.** Que el PR de release se fusione con *merge commit* y los demás con *squash* solo lo
+  garantizan los rulesets. Si el PR de release se fusiona con *squash*, `release_pr` vuelve a ofrecer en la siguiente release
+  commits ya publicados, y no hay ningún aviso.
+- **Una release de `develop` y otra de un hotfix con la misma versión se pisan.** Cada origen solo borra sus propias ramas
+  `release/*`, pero al subir la suya con `--force` reemplaza la que ya exista con ese nombre, aunque sea de otro origen. Es
+  raro (ambas tendrían que calcular, por ejemplo, `1.0.1`), pero no avisa.
 - **Un PR a `develop` mientras se publica** no genera PR de release hasta que termina `publish` y `back_merge` reabre
   `develop`. Si `back_merge` abre un PR por conflicto, hasta que se resuelva hace falta un push a `develop` o lanzar
   `release_pr` a mano para recalcularlo.
+
+### Snapshots y concurrencia
+
+- **`snapshot` borra los snapshots anteriores antes de desplegar el nuevo** (`keep: 0`). Entre el borrado y el despliegue los
+  consumidores no tienen snapshot, y si el despliegue falla se quedan sin ninguno. El borrado, además, no detiene el flujo si
+  falla.
+- **`validate_code` agrupa sus ejecuciones por rama del pull request** y cancela la anterior del mismo grupo. En los eventos
+  sin pull request (`push`, ejecución manual) el grupo es el mismo para todos, así que dos ejecuciones seguidas se cancelan
+  entre sí, incluida la de un `publish` lanzado a mano.
+
+### Sin verificar
+
+- **Nada se ha probado en GitHub real.** Los tests locales (`act`) simulan la API de GitHub. Falta un ciclo completo en un
+  repositorio de pruebas de la organización: sobre todo los eventos disparados por el token de la App, la publicación en
+  Maven Central y el ruleset con excepción para el bot.
+- **`package`**: los tests construyen un proyecto de ejemplo en Linux. Faltan por verificar Windows (con `bash`), macOS y
+  arm64, las etiquetas de los runners (`macos-15-intel` sustituye al retirado `macos-13`) y la construcción real de
+  `wakamiti-runtime`.
+
+### Entorno de pruebas y configuración
+
 - **El JDK es el 25** (input `java-version` de la acción `setup-maven`).
-- **`package` no se ha probado en GitHub real.** Los tests locales construyen un proyecto de ejemplo en Linux. Faltan por
-  verificar Windows (con `bash`), macOS y arm64, las etiquetas de los runners (`macos-15-intel` sustituye al retirado
-  `macos-13`) y la construcción real de `wakamiti-runtime`.
-- **El nombre del archivo depende de `os-maven-plugin`.** El módulo `wakamiti-dist` nombra el archivo con
-  `${os.detected.classifier}`. Si `wakamiti-parent` deja de cargar esa extensión (hay una revisión pendiente, #29, que la
-  comenta), los archivos de todas las plataformas se llamarían igual; `package` lo detecta y falla con *unresolved property*.
-- **Las pruebas tardan unos 40 minutos**: el servidor de caché local rechaza los guardados de `setup-java` y cada job
-  vuelve a descargar Maven.
+- **Las pruebas tardan unos 50 minutos** (49 pruebas): el servidor de caché local rechaza los guardados de `setup-java` y cada
+  job vuelve a descargar Maven. El modo paralelo (`JOBS`) no se ha validado.
