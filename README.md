@@ -72,6 +72,9 @@ Los callers que cada repositorio copia en `.github/workflows/`:
 | `publish.yml` | PR fusionado a `main` desde `release/*` o `hotfix/*`, o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo `release/*`) y `package` (con `PACKAGE_DIST=true`). No hace nada si el PR no se fusionó, si el origen no es `release/*` ni `hotfix/*`, o si se lanzó a mano fuera de `main`. |
 | `init_hotfix.yml` | Manual | Opcional: crea `hotfix/vX.Y.(Z+1)` desde `main`. |
 
+Este repositorio tiene además dos workflows propios: `lint.yml` (comprobaciones estáticas en cada PR) y `release.yml` (al fusionar a
+`main`, crea los tags y sincroniza los callers; ver [versionado](#versionado-secretos-y-variables)).
+
 Las piezas que merece la pena conocer:
 
 - **`release_pr`** calcula la versión con [git-cliff](https://git-cliff.org) (`feat` → *minor*, `fix` → *patch*, `!` o
@@ -131,7 +134,7 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
    la última release (sin releases, la primera será la `0.1.0`).
 2. **Callers**: copia de `src/` a `.github/workflows/` `validate`, `pr_title`, `snapshot`, `release_pr`, `hotfix_pr`, `publish` e
    `init_hotfix`, y opcionalmente `pull_request_template.md` (a `.github/`) y `CONTRIBUTING.md`. También se sincronizan con
-   `sync-workflows` (`.github/syncs.yml`).
+   `release.yml` de este repositorio (`.github/syncs.yml`).
 3. **Ajustes del repositorio**:
    - Permitir *squash* y *merge commit*, con "Default to pull request title and description".
    - *Rulesets*: `develop` solo **squash**; `main` solo **merge commit**. El PR de release **debe** fusionarse con *merge commit*:
@@ -156,14 +159,27 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
 
 ## Versionado, secretos y variables
 
-Los repositorios referencian los workflows por **tag mayor**, nunca por rama (`.../validate_code.yml@v1`). Los cambios compatibles
-mueven el tag `v1`; los incompatibles van a `v2`. Para publicar una versión de este repositorio, tras fusionar a `main`:
-`git tag -f v1 && git tag v1.x.y && git push -f origin v1 v1.x.y`. Las acciones de `.github/actions` también van por `@v1`: un cambio
-en ellas no se aplica hasta mover el tag. Las actions de terceros están fijadas por SHA y Dependabot propone las actualizaciones.
+Los repositorios referencian los workflows por **tag mayor**, nunca por rama (`.../validate_code.yml@v1`). Las acciones
+de `.github/actions` también van por `@v1`, y las actions de terceros están fijadas por SHA (Dependabot propone las
+actualizaciones).
+
+Los tags los crea `release.yml` al fusionar a `main` un cambio de `.github/workflows`, `.github/actions`, `src` o
+`.github/syncs.yml` (no los de solo documentación):
+
+- Un tag de versión inmutable `vX.Y.Z`, con la siguiente versión calculada desde los commits como en `release_pr` (si ninguno
+  cuenta para el changelog, sube el *patch*: los repositorios reciben igualmente el cambio). La primera es `v1.0.0`.
+- El tag mayor `vX`, que se mueve a ese mismo commit.
+- Después copia los callers a los repositorios de `.github/syncs.yml`.
+
+Un cambio incompatible (`!`) **no** se publica solo en el mayor actual: el workflow falla y hay que lanzar *Release* a mano con
+`allow_major`, que crea `v2.0.0` y `v2` sin tocar `v1`.
+
+**Una sola vez, antes del primer merge a `main`**, hay que crear el tag `v1` a mano en `develop`
+(`git tag v1 && git push origin v1`): el propio workflow de tags usa `release-notes@v1` y no podría arrancar sin él.
 
 | Nombre | Tipo | Uso |
 |---|---|---|
-| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar `release/*` y `develop` y crear el PR. Es la de `sync-workflows`. |
+| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar `release/*` y `develop` y crear el PR. Es la que usa `release.yml` para sincronizar los callers. |
 | `API_TOKEN` | secret | *Deprecado*: sustituto del token de la App al crear el PR. |
 | `SONAR_TOKEN` | secret | SonarQube. |
 | `CENTRAL_USER`, `CENTRAL_PASSWORD`, `GPG_SECRET_KEY`, `GPG_SECRET_KEY_PASSWORD` | secret | Maven Central y firma. |
@@ -197,9 +213,8 @@ queda sin memoria).
 
 ## Contribuir a este repositorio
 
-Los cambios afectan a todos los proyectos: añade o ajusta una prueba para cada comportamiento, ejecuta `make lint` y `make test`,
-mantén la cabecera de cada fichero y actualiza este README si cambia el comportamiento. Después, fusiona a `main` y mueve el tag
-`v1`. Los comentarios y los mensajes de commit (Conventional Commits) van en inglés, y la documentación en español.
+Los cambios afectan a todos los proyectos desde que se crea el tag: añade o ajusta una prueba para cada comportamiento, ejecuta `make lint` y `make test`,
+mantén la cabecera de cada fichero y actualiza este README si cambia el comportamiento. Después, fusiona a `main`: `release.yml` crea los tags. Los comentarios y los mensajes de commit (Conventional Commits) van en inglés, y la documentación en español.
 
 ## Limitaciones conocidas
 
@@ -219,4 +234,5 @@ mantén la cabecera de cada fichero y actualiza este README si cambia el comport
   consumidores no tienen snapshot.
 - **`validate_code` cancela ejecuciones del mismo grupo**, que en `push` y ejecuciones manuales es el mismo para todas (incluida la
   de un `publish` manual).
+- **Los tags dependen de que la App pueda crearlos y moverlos** si hay un ruleset de tags (`v1` se reasigna en cada versión).
 - **El JDK es el 25** (input `java-version` de `setup-maven`).
