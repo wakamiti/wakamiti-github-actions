@@ -7,6 +7,9 @@
 #
 # Inputs: changelog (file name) and version (both come from status.yml).
 #
+# Fails before deploying if the tip of main is not a merge commit (the release
+# pull request must not be squashed or rebased).
+#
 # Needs: secrets CENTRAL_USER, CENTRAL_PASSWORD, GPG_SECRET_KEY and
 # GPG_SECRET_KEY_PASSWORD; the GITHUB_TOKEN needs contents: write.
 #
@@ -50,6 +53,18 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+
+      # The release pull request must be merged with a merge commit. With squash
+      # or rebase the commits of develop would not be ancestors of the tag, and
+      # release_pr would offer them again in the next release. Checked before
+      # deploying, because publishing to Maven Central cannot be undone.
+      - name: Check the merge method
+        run: |
+          parents=$(git rev-list --parents -n 1 HEAD | wc -w)
+          if [[ "$parents" -ne 3 ]]; then
+            echo "::error::The tip of main is not a merge commit ($((parents - 1)) parent(s)): the release pull request was squashed or rebased. Revert it in main and merge it again with a merge commit."
+            exit 1
+          fi
 
       # Sets up JDK, Maven caches, Maven settings and the Maven Central
       # credentials and GPG signing key used to deploy.
