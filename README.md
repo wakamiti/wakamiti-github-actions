@@ -148,7 +148,8 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
 | `release_pr`: *merged into main but not tagged yet* | Hay una release fusionada sin tag: `publish` está en curso o falló. Si falló, relánzalo (manual, desde `main`). Si descartaste el despliegue en Maven Central, borra la release de GitHub y vuelve a lanzar `publish`. |
 | `release_pr`: *is not a snapshot* | `develop` no tiene `-SNAPSHOT`: el `back_merge` anterior no terminó. Ponlo en la siguiente `SNAPSHOT` a mano. |
 | El PR de release no ejecuta `validate` | El push se hizo con el `GITHUB_TOKEN`, que no dispara workflows. Configura `APP_ID` y `APP_KEY`. |
-| La release incluye commits ya publicados | El PR de release anterior se fusionó con *squash*; debe ser *merge commit*. |
+| `publish` falla en `deploy` con *not a merge commit* | El PR de release se fusionó con *squash* o *rebase*. No se ha desplegado nada: revierte esa fusión en `main` (con un PR) y vuelve a fusionar el PR de release con *merge commit*. |
+| La release incluye commits ya publicados | Un PR de release anterior se fusionó con *squash* antes de existir esta comprobación o con el ruleset desactivado. |
 | Se abrió un PR `merge/vX.Y.Z` hacia `develop` | `back_merge` encontró conflictos: resuélvelos y deja `develop` en la siguiente `SNAPSHOT`. |
 | `validate_version` falla | Alguien editó `release/*` a mano o la versión ya tiene tag. La rama se regenera con el siguiente push a `develop`. |
 | `package` falla con *No distribution archive* o *unresolved property* | No hay archivo, o su nombre lleva `${os.detected.classifier}` sin resolver (falta la extensión `os-maven-plugin`). |
@@ -210,7 +211,8 @@ mantén la cabecera de cada fichero y actualiza este README si cambia el comport
 - **El nombre del archivo de `package` depende de `os-maven-plugin`**: `wakamiti-parent` tiene pendiente comentar esa extensión
   (revisión #29) y entonces todas las plataformas darían el mismo nombre; `package` lo detecta y falla.
 - **La devolución de un hotfix a `develop` requiere una persona.**
-- **El método de fusión no se valida**: un PR de release fusionado con *squash* se nota después, sin aviso.
+- **El método de fusión solo se comprueba al publicar**: `deploy` falla, antes de desplegar, si la punta de `main` no es un
+  commit de fusión. Pero el PR ya está fusionado: hay que revertirlo y volver a fusionarlo. Lo que evita que ocurra es el ruleset.
 - **Dos releases con la misma versión se pisan**: la de `develop` y la de un hotfix pueden calcular la misma, y la segunda reemplaza
   la rama de la primera.
 - **`snapshot` borra los snapshots anteriores antes de desplegar el nuevo**: entre ambos pasos, y si el despliegue falla, los
