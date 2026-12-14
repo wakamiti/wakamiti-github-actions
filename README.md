@@ -110,7 +110,7 @@ Y dos acciones compuestas en `.github/actions/`: `setup-maven` (JDK, caché de M
 | `fix(parser): handle empty steps` | Entrada en *Fixed*. Versión *patch*. |
 | `feat!: drop deprecated option` | Cambio incompatible. Versión *major*. |
 | `perf`, `refactor`, `docs`, `revert` | Entrada en el changelog. Versión *patch*. |
-| `chore`, `ci`, `test`, `style`, `build` | No aparecen en el changelog ni suben la versión. |
+| `chore`, `ci`, `test`, `style`, `build` | No aparecen en el changelog ni suben la versión de un proyecto Maven (sin otros tipos, no hay PR de release). Este repositorio es distinto: ver [Versionado](#versionado-secretos-y-variables). |
 
 Un cambio incompatible también se declara con una línea `BREAKING CHANGE: descripción` en el cuerpo del commit.
 
@@ -184,20 +184,21 @@ Los tags los crea `release.yml` al fusionar a `main` un cambio de `.github/workf
 Un cambio incompatible (`!`) **no** se publica solo en el mayor actual: el workflow falla y hay que lanzar *Release* a mano con
 `allow_major`, que crea `v2.0.0` y `v2` sin tocar `v1`.
 
-En el primer merge, antes de nada, `release.yml` crea `v1` si no hay ningún tag de versión: el workflow de tags usa
-`release-notes@v1` y no podría arrancar sin él. No hay que hacer nada a mano.
+Si el repositorio no tiene ningún tag de versión, `release.yml` crea antes `v1`: el workflow de tags usa `release-notes@v1` y no
+podría arrancar sin él.
 
 | Nombre | Tipo | Uso |
 |---|---|---|
-| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar `release/*` y `develop` y crear el PR. Es la que usa `release.yml` para sincronizar los callers. |
+| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar `release/*` y `develop`, crear el PR, crear los tags de este repositorio y sincronizar los callers. |
 | `API_TOKEN` | secret | *Deprecado*: sustituto del token de la App al crear el PR. |
 | `SONAR_TOKEN` | secret | SonarQube. |
 | `CENTRAL_USER`, `CENTRAL_PASSWORD`, `GPG_SECRET_KEY`, `GPG_SECRET_KEY_PASSWORD` | secret | Maven Central y firma. |
 | `PACKAGES_URL`, `SONAR_HOST_URL` | variable | GitHub Packages y SonarQube. |
 | `PACKAGE_DIST`, `PACKAGE_MATRIX` | variable | `true` activa `package`; `PACKAGE_MATRIX` (JSON, opcional) cambia las plataformas. |
 
-La App necesita permisos de *Contents* y *Pull requests* (lectura y escritura) y *Members* de la organización (lectura, para pedir
-la revisión del equipo `reviewers`). Sin ella los workflows funcionan, pero los pushes con el `GITHUB_TOKEN` no disparan otros
+La App necesita permisos de *Contents*, *Pull requests* y *Workflows* (lectura y escritura) y *Members* de la organización
+(lectura, para pedir la revisión del equipo `reviewers`). *Workflows* es obligatorio para escribir en `.github/workflows`: sin él,
+GitHub rechaza el push con los callers que copia `release.yml`. Sin ella los workflows funcionan, pero los pushes con el `GITHUB_TOKEN` no disparan otros
 workflows, el PR se crea con `API_TOKEN` y `back_merge` no puede empujar a un `develop` protegido.
 
 ## Pruebas
@@ -209,9 +210,9 @@ tags, ficheros y las peticiones a la API simulada. Requiere poder conectarse a G
 | Comando | Descripción |
 |---|---|
 | `make install` | Construye e inicia el entorno. |
-| `make test` | Actualiza los workflows y ejecuta todas las pruebas (unos 35 minutos; falla si alguna falla). |
+| `make test` | Actualiza los workflows y ejecuta todas las pruebas (más de media hora; falla si alguna falla). |
 | `make test T=release_pr` | Solo las pruebas cuyo nombre contiene el texto. En Windows, `make test release_pr`. |
-| `make lint` | Comprobaciones estáticas rápidas: YAML válido, actions fijadas por SHA, timeouts, permisos e inyección de scripts. |
+| `make lint` | Comprobaciones estáticas rápidas, en el contenedor: YAML válido, actions fijadas por SHA, timeouts, permisos e inyección de scripts. En GitHub, `lint.yml` hace lo mismo en cada PR, sin Docker. |
 | `make workflows` | Carga en `act` los workflows actuales (si falla con *reference not found*). |
 | `make clean`, `make shutdown` | Limpia los repositorios de prueba; elimina el entorno. |
 
@@ -223,18 +224,23 @@ queda sin memoria).
 
 ## Contribuir a este repositorio
 
-Los cambios afectan a todos los proyectos desde que se crea el tag: añade o ajusta una prueba para cada comportamiento, ejecuta `make lint` y `make test`,
-mantén la cabecera de cada fichero y actualiza este README si cambia el comportamiento. Después, fusiona a `main`: `release.yml` crea los tags. Los comentarios y los mensajes de commit (Conventional Commits) van en inglés, y la documentación en español.
+Los cambios afectan a todos los proyectos desde que se crea el tag. Para cada cambio:
+
+1. Añade o ajusta una prueba para cada comportamiento, ejecuta `make lint` y `make test`, mantén la cabecera de cada fichero y
+   actualiza este README si cambia el comportamiento.
+2. Abre un PR a `develop` (con *squash*) y, cuando toque publicar, un PR de `develop` a `main` fusionado con *merge commit*. Al
+   llegar a `main`, `release.yml` crea los tags y sincroniza los callers.
+3. Este repositorio no usa `release_pr`: devolver `main` a `develop` tras publicar (con *merge commit*) se hace a mano.
+
+Los comentarios y los mensajes de commit (Conventional Commits) van en inglés, y la documentación en español.
 
 ## Limitaciones conocidas
 
-- **Nada se ha probado en GitHub real**: los tests locales simulan la API. Faltan los eventos disparados por el token de la App, la
-  publicación en Maven Central, el ruleset con excepción para el bot y `package` en Windows, macOS y arm64 (y el build real de
-  `wakamiti-runtime`).
 - **El tag y la release se crean antes de la aprobación en el Central Portal.** Si se descarta el despliegue, hay que borrarlos
   antes de reintentar (`validate_version` rechaza un tag existente).
-- **El nombre del archivo de `package` depende de `os-maven-plugin`**: `wakamiti-parent` tiene pendiente comentar esa extensión
-  (revisión #29) y entonces todas las plataformas darían el mismo nombre; `package` lo detecta y falla.
+- **El nombre del archivo de `package` depende de `os-maven-plugin`**: el módulo de distribución lo nombra con
+  `${os.detected.classifier}`. Si `wakamiti-parent` no carga esa extensión, todas las plataformas darían el mismo nombre; `package`
+  lo detecta y falla.
 - **La devolución de un hotfix a `develop` requiere una persona.**
 - **El método de fusión solo se comprueba al publicar**: `deploy` falla, antes de desplegar, si la punta de `main` no es un
   commit de fusión. Pero el PR ya está fusionado: hay que revertirlo y volver a fusionarlo. Lo que evita que ocurra es el ruleset.
