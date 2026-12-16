@@ -10,8 +10,6 @@ syncs:
         dest: CONTRIBUTING.md
       - src: src/pull_request_template.md
         dest: .github/pull_request_template.md
-      - src: src/init_hotfix.yml
-        dest: .github/workflows/init_hotfix.yml
       - src: src/publish.yml
         dest: .github/workflows/publish.yml
       - src: src/hotfix_pr.yml
