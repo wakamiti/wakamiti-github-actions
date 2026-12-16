@@ -16,6 +16,7 @@ done
 commit "chore: update tooling"
 commit "ci: tune the pipeline"
 commit "test: more tests"
+commit "docs: explain the launcher"
 push develop
 
 event_push develop

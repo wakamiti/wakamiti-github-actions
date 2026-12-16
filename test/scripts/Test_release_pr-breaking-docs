@@ -1,0 +1,16 @@
+#!/bin/bash
+# The ! marks a breaking change whatever the type: a docs commit does not count
+# for the changelog, but with ! it still bumps the major version.
+source /test/harness/lib.sh
+
+init_repo snapshot
+tag_release v1.2.3
+commit "docs!: replace the documented format"
+push develop
+
+event_push develop
+run_workflow push release_pr
+assert_act_success
+
+assert_release_branch 2.0.0 develop
+assert_contains "$(remote_file release/v2.0.0 CHANGELOG.md)" "[**breaking**]" "changelog"
