@@ -1,0 +1,13 @@
+#!/bin/bash
+# A hotfix reaches main through a release/* branch: a merged pull request from
+# hotfix/* itself never publishes.
+source /test/harness/lib.sh
+
+init_repo release
+merge_release_to_main hotfix/v0.0.1
+event_pull_request closed true hotfix/v0.0.1 main "fix: urgent"
+run_workflow pull_request publish
+assert_act_success
+assert_job deploy skipped
+assert_no_tag v0.0.1
+assert_mock_count 0 POST releases

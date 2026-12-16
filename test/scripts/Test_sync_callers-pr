@@ -1,0 +1,30 @@
+#!/bin/bash
+# The files listed for the repository (only those) are copied to it, in a branch
+# with a pull request with a Conventional Commits title, without touching its
+# other workflows. Empty names in the list (a trailing comma) are ignored.
+source /test/harness/lib.sh
+
+init_repo snapshot
+write_callers app src/validate.yml:.github/workflows/validate.yml src/CONTRIBUTING.md:CONTRIBUTING.md
+
+other_repo app
+other_repo_commit app .github/workflows/validate.yml "name: Validate (old)"
+other_repo_commit app .github/workflows/own.yml "name: Own workflow"
+
+event_dispatch "{\"repos\": \" $ID-app, \"}" main
+run_workflow workflow_dispatch sync_callers
+assert_act_success
+assert_job prepare success
+assert_job sync success
+
+branch=chore/update-callers
+other_repo_has_branch app $branch || fail "the branch was not pushed"
+assert_eq "$(other_repo_file app $branch .github/workflows/validate.yml)" "$(cat src/validate.yml)" "validate.yml"
+assert_eq "$(other_repo_file app $branch CONTRIBUTING.md)" "$(cat src/CONTRIBUTING.md)" "CONTRIBUTING.md"
+assert_contains "$(other_repo_file app $branch .github/workflows/own.yml)" "Own workflow" "own workflow kept"
+! other_repo_file app $branch .github/workflows/publish.yml > /dev/null 2>&1 || fail "publish.yml is not listed for app"
+
+patterns='[{"matchesJsonPath": {"expression": "$.head", "equalTo": "chore/update-callers"}},
+           {"matchesJsonPath": {"expression": "$.base", "equalTo": "main"}},
+           {"matchesJsonPath": {"expression": "$.title", "equalTo": "chore(ci): update the workflow callers"}}]'
+assert_eq "$(mock_count_in "$ID-app" POST pulls "$patterns")" 1 "pull requests"

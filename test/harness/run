@@ -13,6 +13,7 @@
 #                 workflow form a group and run one after the other.
 #   TEST_TIMEOUT  Seconds allowed to each test (default 900).
 #   ACT_VERBOSE   Set it to get the debug output of act in its log.
+#   ACT_CACHES    (set by this script) copy of the caches of the actions.
 #
 # The exit code is not zero if any test fails.
 #
@@ -68,6 +69,23 @@ for patch in /test/resources/patches/*; do
   [[ -x "$patch" ]] && "$patch" >/dev/null 2>&1 || true
 done
 
+# The caches of the actions are in /caches, a folder of the host (9p mount) where
+# act rewrites the files of an action while other runs copy them (errors such as
+# "Cannot find module .../dist/index.js"). The runs use a clean copy in the
+# container's own file system, made once per execution after the patches (lib.sh
+# uses ACT_CACHES). The files that the patches modified are copied over the clone.
+ACT_CACHES=/var/cache/act-actions
+rm -rf "$ACT_CACHES"
+mkdir -p "$ACT_CACHES"
+for dir in /caches/*@*; do
+  [[ -d "$dir/.git" ]] || continue
+  copy="$ACT_CACHES/$(basename "$dir")"
+  git clone -q --no-hardlinks "$dir" "$copy" 2>/dev/null || { echo "Warning: cannot copy $dir" >&2; continue; }
+  git -C "$copy" remote set-url origin "$(git -C "$dir" remote get-url origin)"
+  git -C "$dir" diff --name-only --diff-filter=M -z | (cd "$dir" && xargs -0 -r cp --parents -t "$copy")
+done
+export ACT_CACHES
+
 # Prints the result of a finished test (in a single write, so that parallel
 # tests do not interleave their output).
 report_test() {
@@ -112,6 +130,9 @@ remove_act_containers() {
 workflow_of() {
   local workflow
   workflow=$(grep -m1 -oE 'run_workflow[[:space:]]+[a-z_]+[[:space:]]+[A-Za-z_]+' "$SCRIPTS/$1" | awk '{print $3}')
+  # hotfix_pr calls release_pr.yml, whose job that creates the pull request has a
+  # fixed name: the containers of both would have the same name.
+  [[ "$workflow" == hotfix_pr ]] && workflow=release_pr
   echo "${workflow:-other}"
 }
 

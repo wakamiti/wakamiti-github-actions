@@ -1,8 +1,8 @@
 #
-# Validates that a release or hotfix pull request is ready to be published.
+# Validates that a release pull request is ready to be published.
 #
-# Used by: validate.yml, only for pull requests to main from a release/ or
-# hotfix/ branch.
+# Used by: validate.yml, only for pull requests to main from a release/ branch
+# (a hotfix also gets there through a release/ branch).
 #
 # Checks:
 #   - the changelog does not have an [unreleased] block (the release workflow

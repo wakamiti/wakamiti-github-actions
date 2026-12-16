@@ -184,6 +184,15 @@ run_workflow() {
   file=$WORKFLOWS_DIR/$workflow.yml
   [[ -f "$file" ]] || file=$TEST_WORKFLOWS_DIR/$workflow.yml
   [[ -f "$file" ]] || fail "workflow '$workflow' not found"
+  # act names the containers of a job after the name of the job that calls the
+  # workflow and the called workflow: two tests that run the same workflow at the
+  # same time would remove each other's containers. A copy of the caller with the
+  # test id in the names of its jobs makes them different.
+  local copy=/tmp/callers-$ID/$workflow.yml
+  mkdir -p "$(dirname "$copy")"
+  cp "$file" "$copy"
+  ID=$ID yq -i '.jobs |= with_entries(.value.name = ((.value.name // .key) + " " + strenv(ID)))' "$copy"
+  file=$copy
   step "run $workflow ($event)"
   cd "$TARGET"
   # The job containers are new for every job: a volume keeps ~/.m2 (the Maven
@@ -196,11 +205,24 @@ run_workflow() {
   local m2=(--container-options "-v act_m2_${workflow}:/root/.m2")
   [[ -n "${ACT_NO_M2_CACHE:-}" ]] && m2=()
   set +e
-  act ${ACT_VERBOSE:+-vv} "$event" -C "$TARGET" -e "$(event_file)" -W "$file" \
-    --env GIT_SERVER_URL="http://${ACTOR}:${TOKEN_ENC}@gitserver:3000" \
-    --env GITHUB_REPOSITORY="${ACTOR}/${ID}" \
-    -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" --artifact-server-port "$port" "${m2[@]}" "$@" > "$ACT_LOG" 2>&1
-  ACT_RC=$?
+  local attempt
+  for attempt in 1 2; do
+    act ${ACT_VERBOSE:+-vv} "$event" -C "$TARGET" -e "$(event_file)" -W "$file" \
+      --env GIT_SERVER_URL="http://${ACTOR}:${TOKEN_ENC}@gitserver:3000" \
+      --env GITHUB_REPOSITORY="${ACTOR}/${ID}" \
+      -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" --artifact-server-port "$port" \
+      --action-cache-path "${ACT_CACHES:-/caches}" "${m2[@]}" "$@" > "$ACT_LOG" 2>&1
+    ACT_RC=$?
+    # With tests in parallel, act can fail on its own infrastructure (it resets
+    # the shared cache of an action while another run reads it or copies it, or a
+    # container is removed): these errors are not the workflow's, so the run is repeated once.
+    if [[ $ACT_RC -ne 0 && $attempt -eq 1 ]] && grep -qE 'Unable to (reset|checkout) |No such container: |Cannot find module .\/var\/run\/act\/actions\/|^\[[^]]*\] remove /(caches|var/cache/act-actions)/' "$ACT_LOG"; then
+      echo "   (act infrastructure error, repeating the run)"
+      mv "$ACT_LOG" "$ACT_LOG.1"
+      continue
+    fi
+    break
+  done
   set -e
   grep -E '(Job succeeded|Job failed|Skipping job)' "$ACT_LOG" | sed 's/^/   /' || true
 }
@@ -237,14 +259,17 @@ assert_no_log() { ! grep -qF -- "$1" "$ACT_LOG" || fail "'$1' unexpectedly found
 # Mock of the GitHub API (WireMock)
 # ----------------------------------------------------------------------------
 
-# Number of requests received by the mock for this test's repository:
-#   mock_count <method> <path after /repos/owner/repo> [bodyPatterns-json]
-mock_count() {
-  local path=$2 body=${3:-[]}
-  jq -n --arg m "$1" --arg u "/api/v3/repos/$ACTOR/$ID/${path}" --argjson b "$body" \
+# Number of requests received by the mock for a repository of the git server:
+#   mock_count_in <repository> <method> <path after /repos/owner/repo> [bodyPatterns-json]
+mock_count_in() {
+  local path=$3 body=${4:-[]}
+  jq -n --arg m "$2" --arg u "/api/v3/repos/$ACTOR/$1/${path}" --argjson b "$body" \
     '{method: $m, urlPattern: $u, bodyPatterns: $b}' \
     | curl -s -X POST "$MOCK/__admin/requests/count" -H 'Content-Type: application/json' -d @- | jq -r '.count'
 }
+
+# The same for this test's repository: mock_count <method> <path> [bodyPatterns-json]
+mock_count() { mock_count_in "$ID" "$@"; }
 
 # Bodies of the requests received by the mock: mock_bodies <method> <path>
 mock_bodies() {
@@ -266,9 +291,10 @@ mock_stub() {
   STUBS+=("$id")
 }
 
-# The mock reports an open pull request for a head branch.
-mock_open_pr() { # number head-branch
-  mock_stub "$(jq -n --arg u "/api/v3/repos/$ACTOR/$ID/pulls" --arg h "$ACTOR:$2" --argjson n "$1" '{
+# The mock reports an open pull request for a head branch (of this test's
+# repository, or of the given one).
+mock_open_pr() { # number head-branch [repository]
+  mock_stub "$(jq -n --arg u "/api/v3/repos/$ACTOR/${3:-$ID}/pulls" --arg h "$ACTOR:$2" --argjson n "$1" '{
     priority: 1,
     request: {method: "GET", urlPath: $u, queryParameters: {head: {equalTo: $h}, state: {equalTo: "open"}}},
     response: {status: 200, headers: {"Content-Type": "application/json"}, jsonBody: [{number: $n}]}
@@ -385,4 +411,81 @@ remote_branch_sha() { git ls-remote "$REMOTE" "refs/heads/$1" | cut -f1; }
 
 assert_tag_at() { # tag branch
   assert_eq "$(remote_tag_sha "$1")" "$(remote_branch_sha "$2")" "commit of the tag $1"
+}
+
+# ----------------------------------------------------------------------------
+# Other repositories of the git server (for the workflows that update them)
+# ----------------------------------------------------------------------------
+
+other_repo_url() { echo "http://${ACTOR}:${TOKEN_ENC}@localhost:3000/${ACTOR}/$ID-$1.git"; }
+
+# Creates another repository, named after the test (<test id>-<name>), with an
+# initial commit on main; files can be added with other_repo_commit.
+other_repo() { # name
+  local repo="$ID-$1" dir="/target/$ID-$1"
+  curl -s -o /dev/null -u "$ACTOR:$TOKEN" -X DELETE "$GITEA/api/v1/repos/$ACTOR/$repo" || true
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  git -C "$dir" init -q --initial-branch=main
+  git -C "$dir" remote add origin "$(other_repo_url "$1")"
+  echo "# $repo" > "$dir/README.md"
+  git -C "$dir" add -A
+  git -C "$dir" commit -q -m "Initial commit"
+  git -C "$dir" push -q origin main
+}
+
+# Writes a file in the repository and pushes it: other_repo_commit <name> <path> <content>
+other_repo_commit() {
+  local dir="/target/$ID-$1"
+  mkdir -p "$(dirname "$dir/$2")"
+  printf '%s\n' "$3" > "$dir/$2"
+  git -C "$dir" add -A
+  git -C "$dir" commit -q -m "Add $2"
+  git -C "$dir" push -q origin main
+}
+
+other_repo_has_branch() { git ls-remote --exit-code --heads "$(other_repo_url "$1")" "$2" > /dev/null 2>&1; }
+
+# Content of a file in a branch of the repository: other_repo_file <name> <branch> <path>
+other_repo_file() {
+  local dir rc=0
+  dir=$(mktemp -d)
+  git clone -q --depth 1 --branch "$2" "$(other_repo_url "$1")" "$dir"
+  cat "$dir/$3" || rc=$?
+  rm -rf "$dir"
+  return $rc
+}
+
+# The source of the sync, in the main branch of this test's repository: the
+# callers of src/ and .github/syncs.yml, with one entry for the repositories given
+# (suffixes of other_repo) that copies the files listed in <files> (default: all).
+#   write_callers <repo suffixes, comma separated> [src:dest ...]
+write_callers() {
+  local repos=$1 entry file
+  shift
+  cd "$TARGET"
+  git checkout -q main
+  mkdir -p src .github
+  printf 'name: Validate\n# current version\n' > src/validate.yml
+  printf 'name: Publish\n' > src/publish.yml
+  printf '# Contributing\n' > src/CONTRIBUTING.md
+  printf 'Describe the change\n' > src/pull_request_template.md
+  local files=("$@")
+  if [[ ${#files[@]} -eq 0 ]]; then
+    files=(src/validate.yml:.github/workflows/validate.yml src/publish.yml:.github/workflows/publish.yml
+           src/CONTRIBUTING.md:CONTRIBUTING.md src/pull_request_template.md:.github/pull_request_template.md)
+  fi
+  {
+    echo "syncs:"
+    echo "  - repos:"
+    for entry in ${repos//,/ }; do echo "      - $ID-$entry"; done
+    echo "    files:"
+    for file in "${files[@]}"; do
+      echo "      - src: ${file%%:*}"
+      echo "        dest: ${file#*:}"
+    done
+  } > .github/syncs.yml
+  git add -A
+  git commit -q -m "feat: callers"
+  git push -q "$REMOTE" main
 }

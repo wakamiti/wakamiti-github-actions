@@ -64,16 +64,16 @@ Los callers que cada repositorio copia en `.github/workflows/`:
 
 | Caller (`src/`) | Se activa con | Qué hace |
 |---|---|---|
-| `validate.yml` | Pull request | `validate_code` (compila, tests, Sonar). Si es de `release/*` o `hotfix/*` a `main`, valida además la versión (`status` → `validate_version`) y, con `PACKAGE_DIST=true`, construye las distribuciones (`package`). |
+| `validate.yml` | Pull request | `validate_code` (compila, tests, Sonar). Si es de `release/*` a `main`, valida además la versión (`status` → `validate_version`) y, con `PACKAGE_DIST=true`, construye las distribuciones (`package`). |
 | `pr_title.yml` | Pull request | `pr_title`: el título sigue Conventional Commits. |
 | `snapshot.yml` | Push a `develop` con cambios de código o dependencias | `validate_code` → `snapshot`: publica la `SNAPSHOT`. |
 | `release_pr.yml` | Push a `develop`, o manual | `release_pr` → `create_pr`: mantiene el PR de release. |
 | `hotfix_pr.yml` | Push a `hotfix/**` | Lo mismo, con esa rama como origen. |
-| `publish.yml` | PR fusionado a `main` desde `release/*` o `hotfix/*`, o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo `release/*`) y `package` (con `PACKAGE_DIST=true`). No hace nada si el PR no se fusionó, si el origen no es `release/*` ni `hotfix/*`, o si se lanzó a mano fuera de `main`. |
-| `init_hotfix.yml` | Manual | Opcional: crea `hotfix/vX.Y.(Z+1)` desde `main`. |
+| `publish.yml` | PR fusionado a `main` desde `release/*` (también el de un hotfix), o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo `release/*`) y `package` (con `PACKAGE_DIST=true`). No hace nada si el PR no se fusionó, si el origen no es `release/*`, o si se lanzó a mano fuera de `main`. |
 
-Este repositorio tiene además dos workflows propios: `lint.yml` (comprobaciones estáticas en cada PR) y `release.yml` (al fusionar a
-`main`, crea los tags y sincroniza los callers; ver [versionado](#versionado-secretos-y-variables)).
+Este repositorio tiene además tres workflows propios: `lint.yml` (comprobaciones estáticas en cada PR), `release.yml` (al fusionar a
+`main`, crea los tags; ver [versionado](#versionado-secretos-y-variables)) y `sync_callers.yml` (manual: copia los callers a otros
+repositorios, según `.github/syncs.yml`).
 
 Las piezas que merece la pena conocer:
 
@@ -97,7 +97,7 @@ Las piezas que merece la pena conocer:
   comprueba que existe un `target/wakamiti-<so>-<arq>.zip` o `.tar.gz` con el nombre resuelto. En el PR de release solo construye;
   al publicar, construye desde el tag y adjunta los archivos a la GitHub Release.
 
-Y dos acciones compuestas en `.github/actions/`: `setup-maven` (JDK, caché de Maven y acceso a GitHub Packages y Maven Central) y
+Y dos acciones compuestas en `.github/actions/`: `setup-maven` (permiso de ejecución de `mvnw`, JDK, caché de Maven y acceso a GitHub Packages y Maven Central) y
 `release-notes` (versión y changelog con git-cliff).
 
 ## Convenciones
@@ -109,8 +109,8 @@ Y dos acciones compuestas en `.github/actions/`: `setup-maven` (JDK, caché de M
 | `feat(api): add bulk export` | Entrada en *Added*. Versión *minor*. |
 | `fix(parser): handle empty steps` | Entrada en *Fixed*. Versión *patch*. |
 | `feat!: drop deprecated option` | Cambio incompatible. Versión *major*. |
-| `perf`, `refactor`, `docs`, `revert` | Entrada en el changelog. Versión *patch*. |
-| `chore`, `ci`, `test`, `style`, `build` | No aparecen en el changelog ni suben la versión. |
+| `perf`, `refactor`, `revert` | Entrada en el changelog. Versión *patch*. |
+| `chore`, `ci`, `test`, `style`, `build`, `docs` | No aparecen en el changelog ni suben la versión de un proyecto Maven (sin otros tipos, no hay PR de release). Este repositorio es distinto: ver [Versionado](#versionado-secretos-y-variables). |
 
 Un cambio incompatible también se declara con una línea `BREAKING CHANGE: descripción` en el cuerpo del commit.
 
@@ -118,12 +118,19 @@ Un cambio incompatible también se declara con una línea `BREAKING CHANGE: desc
 línea y con el mismo formato (`feat(api): ...`). El resto de la descripción se ignora. La plantilla de PR
 (`src/pull_request_template.md`) lo recuerda; sus ejemplos no empiezan una línea con un tipo, porque se convertirían en entradas.
 
+El `!` marca un cambio incompatible con cualquier tipo, incluidos los que no suben la versión. `docs` es para la documentación del
+código del propio repositorio: en `wakamiti-docs`, el contenido de la documentación se escribe como `feat` (contenido nuevo) o `fix`
+(corrección), y `docs` queda para la documentación del código de la web.
+
 El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `## [X.Y.Z] - AAAA-MM-DD` por versión.
 
 ## Hotfix
 
-1. Crea `hotfix/<nombre>` desde `main` (o lanza *Iniciar Hotfix*, que crea `hotfix/vX.Y.(Z+1)`), haz commits `fix: ...` y push.
-2. `hotfix_pr` genera `release/vX.Y.Z` (versión *patch* si solo hay `fix`) y abre el PR a `main`.
+1. Crea `hotfix/<nombre>` desde `main` (el nombre describe la corrección, sin versión: la calcula el bot), haz commits `fix: ...` y push.
+2. `hotfix_pr` genera `release/vX.Y.Z` (versión *patch* si solo hay `fix`) y abre el PR a `main`. Ese PR sale de la rama
+   `release/vX.Y.Z`, no de `hotfix/<nombre>`: el bot es quien escribe la versión y el changelog, y lo hace en la rama
+   `release/*`, sin tocar la tuya. `hotfix/*` es solo la rama donde trabajas; un PR de `hotfix/*` a `main` no se valida
+   ni se publica.
 3. Revísalo y fusiónalo: `publish` despliega.
 4. `back_merge` intenta fusionar `main` en `develop`. Con un hotfix casi siempre hay conflicto de versión: se abre un PR
    `merge/vX.Y.Z`; resuélvelo **conservando la `SNAPSHOT` de `develop`** y fusiónalo con *merge commit*.
@@ -132,9 +139,10 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
 
 1. **Ramas y proyecto**: `main` y `develop`; `develop` en `X.Y.Z-SNAPSHOT`; `CHANGELOG.md`, `mvnw` (Maven 3.9 o superior) y el tag de
    la última release (sin releases, la primera será la `0.1.0`).
-2. **Callers**: copia de `src/` a `.github/workflows/` `validate`, `pr_title`, `snapshot`, `release_pr`, `hotfix_pr`, `publish` e
-   `init_hotfix`, y opcionalmente `pull_request_template.md` (a `.github/`) y `CONTRIBUTING.md`. También se sincronizan con
-   `release.yml` de este repositorio (`.github/syncs.yml`).
+2. **Callers**: añade el repositorio a `.github/syncs.yml`, que dice qué ficheros recibe cada repositorio (por defecto `validate`,
+   `pr_title`, `snapshot`, `release_pr`, `hotfix_pr` y `publish`, la plantilla de PR y `CONTRIBUTING.md`), y lanza *Sync callers*
+   (Actions de este repositorio, ejecución manual) con su nombre. Abre en él un PR `chore/update-callers`; fusiónalo con *squash*.
+   El sync no borra ficheros: si quitas un caller de la lista de un repositorio, bórralo allí a mano.
 3. **Ajustes del repositorio**:
    - Permitir *squash* y *merge commit*, con "Default to pull request title and description".
    - *Rulesets* (el método se restringe por rama de destino): `main` solo **merge commit**; `develop` **squash** y **merge commit**.
@@ -151,7 +159,8 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
      `merge/*`, y el ruleset no distingue tipos de PR: que los demás usen *squash* es una convención, no se puede imponer.
    - PR obligatorio y checks de `validate` y `pr_title` obligatorios en ambas. La GitHub App debe poder hacer push a `develop`.
 4. **Secretos y variables** (tabla de abajo). Un repo que entrega un archivo por plataforma define también `PACKAGE_DIST=true`.
-5. Retira lo anterior, si lo había: el commit `#ready`, el `[unreleased]` a mano y los workflows `init_release.yml` y `release.yml`.
+5. Retira lo del flujo anterior, si lo había: el commit `#ready`, el `[unreleased]` a mano y los workflows `init_release.yml`,
+   `init_hotfix.yml` y `release.yml` del repositorio.
 
 ## Solución de problemas
 
@@ -173,23 +182,28 @@ Los repositorios referencian los workflows por **tag mayor**, nunca por rama (`.
 de `.github/actions` también van por `@v1`, y las actions de terceros están fijadas por SHA (Dependabot propone las
 actualizaciones).
 
-Los tags los crea `release.yml` al fusionar a `main` un cambio de `.github/workflows`, `.github/actions`, `src` o
-`.github/syncs.yml` (no los de solo documentación):
+Los tags los crea `release.yml` al fusionar a `main` un cambio de `.github/workflows`, `.github/actions` o `src` (no los de solo
+documentación):
 
 - Un tag de versión inmutable `vX.Y.Z`, con la siguiente versión calculada desde los commits como en `release_pr` (si ninguno
   cuenta para el changelog, sube el *patch*: los repositorios reciben igualmente el cambio). La primera es `v1.0.0`.
 - El tag mayor `vX`, que se mueve a ese mismo commit.
-- Después copia los callers a los repositorios de `.github/syncs.yml`.
 
 Un cambio incompatible (`!`) **no** se publica solo en el mayor actual: el workflow falla y hay que lanzar *Release* a mano con
 `allow_major`, que crea `v2.0.0` y `v2` sin tocar `v1`.
 
-En el primer merge, antes de nada, `release.yml` crea `v1` si no hay ningún tag de versión: el workflow de tags usa
-`release-notes@v1` y no podría arrancar sin él. No hay que hacer nada a mano.
+**Los callers no se sincronizan solos.** La lógica llega a los repositorios por el tag mayor, pero el caller (cuándo se ejecuta cada
+workflow) es un fichero de cada repositorio. Por eso, dentro de una versión mayor un cambio de un caller tiene que seguir siendo
+compatible con los workflows de esa versión, y un cambio incompatible es una versión mayor nueva. Cuando cambia un caller de `src/`,
+lanza *Sync callers* con los repositorios afectados (nombres separados por comas, o `all`; solo los de `.github/syncs.yml`): abre un
+PR por repositorio con un token limitado a ese repositorio.
+
+Si el repositorio no tiene ningún tag de versión, `release.yml` crea antes `v1`: el workflow de tags usa `release-notes@v1` y no
+podría arrancar sin él.
 
 | Nombre | Tipo | Uso |
 |---|---|---|
-| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar `release/*` y `develop` y crear el PR. Es la que usa `release.yml` para sincronizar los callers. |
+| `APP_ID`, `APP_KEY` | secret (organización) | GitHub App para empujar `release/*` y `develop`, crear el PR, crear los tags de este repositorio y, en *Sync callers*, abrir los PR de los callers en otros repositorios. |
 | `API_TOKEN` | secret | *Deprecado*: sustituto del token de la App al crear el PR. |
 | `SONAR_TOKEN` | secret | SonarQube. |
 | `CENTRAL_USER`, `CENTRAL_PASSWORD`, `GPG_SECRET_KEY`, `GPG_SECRET_KEY_PASSWORD` | secret | Maven Central y firma. |
@@ -197,8 +211,9 @@ En el primer merge, antes de nada, `release.yml` crea `v1` si no hay ningún tag
 | `PACKAGE_DIST`, `PACKAGE_MATRIX` | variable | `true` activa `package`; `PACKAGE_MATRIX` (JSON, opcional) cambia las plataformas. |
 
 La App necesita permisos de *Contents* y *Pull requests* (lectura y escritura) y *Members* de la organización (lectura, para pedir
-la revisión del equipo `reviewers`). Sin ella los workflows funcionan, pero los pushes con el `GITHUB_TOKEN` no disparan otros
-workflows, el PR se crea con `API_TOKEN` y `back_merge` no puede empujar a un `develop` protegido.
+la revisión del equipo `reviewers`). *Sync callers* necesita además *Workflows* (escritura), porque GitHub rechaza a una App el push
+de ficheros de `.github/workflows` sin él. Sin la App los workflows funcionan, pero los pushes con el `GITHUB_TOKEN` no disparan
+otros workflows, el PR se crea con `API_TOKEN` y `back_merge` no puede empujar a un `develop` protegido.
 
 ## Pruebas
 
@@ -209,9 +224,9 @@ tags, ficheros y las peticiones a la API simulada. Requiere poder conectarse a G
 | Comando | Descripción |
 |---|---|
 | `make install` | Construye e inicia el entorno. |
-| `make test` | Actualiza los workflows y ejecuta todas las pruebas (unos 35 minutos; falla si alguna falla). |
+| `make test` | Actualiza los workflows y ejecuta todas las pruebas (más de media hora; falla si alguna falla). |
 | `make test T=release_pr` | Solo las pruebas cuyo nombre contiene el texto. En Windows, `make test release_pr`. |
-| `make lint` | Comprobaciones estáticas rápidas: YAML válido, actions fijadas por SHA, timeouts, permisos e inyección de scripts. |
+| `make lint` | Comprobaciones estáticas rápidas, en el contenedor: YAML válido, actions fijadas por SHA, timeouts, permisos e inyección de scripts. En GitHub, `lint.yml` hace lo mismo en cada PR, sin Docker. |
 | `make workflows` | Carga en `act` los workflows actuales (si falla con *reference not found*). |
 | `make clean`, `make shutdown` | Limpia los repositorios de prueba; elimina el entorno. |
 
@@ -223,18 +238,23 @@ queda sin memoria).
 
 ## Contribuir a este repositorio
 
-Los cambios afectan a todos los proyectos desde que se crea el tag: añade o ajusta una prueba para cada comportamiento, ejecuta `make lint` y `make test`,
-mantén la cabecera de cada fichero y actualiza este README si cambia el comportamiento. Después, fusiona a `main`: `release.yml` crea los tags. Los comentarios y los mensajes de commit (Conventional Commits) van en inglés, y la documentación en español.
+Los cambios afectan a todos los proyectos desde que se crea el tag. Para cada cambio:
+
+1. Añade o ajusta una prueba para cada comportamiento, ejecuta `make lint` y `make test`, mantén la cabecera de cada fichero y
+   actualiza este README si cambia el comportamiento.
+2. Abre un PR a `develop` (con *squash*) y, cuando toque publicar, un PR de `develop` a `main` fusionado con *merge commit*. Al
+   llegar a `main`, `release.yml` crea los tags. Si el cambio toca un caller de `src/`, lanza después *Sync callers*.
+3. Este repositorio no usa `release_pr`: devolver `main` a `develop` tras publicar (con *merge commit*) se hace a mano.
+
+Los comentarios y los mensajes de commit (Conventional Commits) van en inglés, y la documentación en español.
 
 ## Limitaciones conocidas
 
-- **Nada se ha probado en GitHub real**: los tests locales simulan la API. Faltan los eventos disparados por el token de la App, la
-  publicación en Maven Central, el ruleset con excepción para el bot y `package` en Windows, macOS y arm64 (y el build real de
-  `wakamiti-runtime`).
 - **El tag y la release se crean antes de la aprobación en el Central Portal.** Si se descarta el despliegue, hay que borrarlos
   antes de reintentar (`validate_version` rechaza un tag existente).
-- **El nombre del archivo de `package` depende de `os-maven-plugin`**: `wakamiti-parent` tiene pendiente comentar esa extensión
-  (revisión #29) y entonces todas las plataformas darían el mismo nombre; `package` lo detecta y falla.
+- **El nombre del archivo de `package` depende de `os-maven-plugin`**: el módulo de distribución lo nombra con
+  `${os.detected.classifier}`. Si `wakamiti-parent` no carga esa extensión, todas las plataformas darían el mismo nombre; `package`
+  lo detecta y falla.
 - **La devolución de un hotfix a `develop` requiere una persona.**
 - **El método de fusión solo se comprueba al publicar**: `deploy` falla, antes de desplegar, si la punta de `main` no es un
   commit de fusión. Pero el PR ya está fusionado: hay que revertirlo y volver a fusionarlo. Lo que evita que ocurra es el ruleset.

@@ -39,6 +39,8 @@ grep -rho "uses: *.*" /workflow/.github/workflows/*.yml /workflow/.github/action
   | awk -F'uses:' '{gsub(/^ +| +$/, "", $2); print $2}' \
   | sed 's/ *#.*//' \
   | grep -v "^${DIR_NAME}" \
+  | grep -v '^\./' \
+  | grep '@' \
   | grep -v '^$' \
   | sort -u \
   | awk -F'[@]' '{print $1, $2}' \

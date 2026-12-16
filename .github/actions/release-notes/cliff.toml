@@ -44,9 +44,9 @@ commit_parsers = [
     { message = "^perf", group = "<!-- 2 -->Changed" },
     { message = "^refactor", group = "<!-- 2 -->Changed" },
     { message = "^revert", group = "<!-- 3 -->Reverted" },
-    { message = "^doc", group = "<!-- 4 -->Documentation" },
-    # Not user facing: kept out of the changelog and out of the version bump.
-    { message = "^(chore|ci|test|style|build)", skip = true },
+    # Not user facing: kept out of the changelog and out of the version bump (a
+    # release would contain the same code).
+    { message = "^(chore|ci|test|style|build|docs?)", skip = true },
 ]
 
 [bump]
