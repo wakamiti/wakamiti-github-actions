@@ -1,0 +1,13 @@
+#!/bin/bash
+# A pull request from hotfix/* to main only validates the code: the version is
+# checked in the release/* pull request that hotfix_pr generates.
+source /test/harness/lib.sh
+
+init_repo release
+git checkout -q -b hotfix/null-pointer
+push hotfix/null-pointer
+event_pull_request opened false hotfix/null-pointer main "fix: urgent"
+run_workflow pull_request validate
+assert_act_success
+assert_job validate_code success
+assert_job validate_version skipped

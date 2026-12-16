@@ -3,7 +3,7 @@
 # tag vX.Y.Z and the GitHub release with the changelog section, and uploads the
 # artifacts to it.
 #
-# Used by: publish.yml, after a release or hotfix pull request is merged.
+# Used by: publish.yml, after a release pull request is merged.
 #
 # Inputs: changelog (file name) and version (both come from status.yml).
 #

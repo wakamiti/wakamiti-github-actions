@@ -1,7 +1,7 @@
 # Caller: copy it to .github/workflows/publish.yml of the repository.
 #
-# Publishes the release when a release or hotfix pull request is merged into
-# main (or manually from main), and then reopens develop.
+# Publishes the release when a release pull request (from release/*, also for a
+# hotfix) is merged into main (or manually from main), and then reopens develop.
 name: Publish release
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
       - '.github/**'
 
 jobs:
-  # Only publish when a release/hotfix PR has actually been merged into main
+  # Only publish when a release/* PR has actually been merged into main
   # (or when run manually from main). All other jobs depend on this one, so
   # they are skipped as well.
   validate_code:
@@ -21,8 +21,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
       || (github.event_name == 'pull_request'
           && github.event.pull_request.merged == true
-          && (startsWith(github.event.pull_request.head.ref, 'release/')
-              || startsWith(github.event.pull_request.head.ref, 'hotfix/')))
+          && startsWith(github.event.pull_request.head.ref, 'release/'))
     uses: wakamiti/wakamiti-github-actions/.github/workflows/validate_code.yml@v1
     secrets: inherit
     with:
