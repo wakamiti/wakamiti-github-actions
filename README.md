@@ -64,13 +64,12 @@ Los callers que cada repositorio copia en `.github/workflows/`:
 
 | Caller (`src/`) | Se activa con | Qué hace |
 |---|---|---|
-| `validate.yml` | Pull request | `validate_code` (compila, tests, Sonar). Si es de `release/*` o `hotfix/*` a `main`, valida además la versión (`status` → `validate_version`) y, con `PACKAGE_DIST=true`, construye las distribuciones (`package`). |
+| `validate.yml` | Pull request | `validate_code` (compila, tests, Sonar). Si es de `release/*` a `main`, valida además la versión (`status` → `validate_version`) y, con `PACKAGE_DIST=true`, construye las distribuciones (`package`). |
 | `pr_title.yml` | Pull request | `pr_title`: el título sigue Conventional Commits. |
 | `snapshot.yml` | Push a `develop` con cambios de código o dependencias | `validate_code` → `snapshot`: publica la `SNAPSHOT`. |
 | `release_pr.yml` | Push a `develop`, o manual | `release_pr` → `create_pr`: mantiene el PR de release. |
 | `hotfix_pr.yml` | Push a `hotfix/**` | Lo mismo, con esa rama como origen. |
-| `publish.yml` | PR fusionado a `main` desde `release/*` o `hotfix/*`, o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo `release/*`) y `package` (con `PACKAGE_DIST=true`). No hace nada si el PR no se fusionó, si el origen no es `release/*` ni `hotfix/*`, o si se lanzó a mano fuera de `main`. |
-| `init_hotfix.yml` | Manual | Opcional: crea `hotfix/vX.Y.(Z+1)` desde `main`. |
+| `publish.yml` | PR fusionado a `main` desde `release/*` (también el de un hotfix), o manual desde `main` | `validate_code` → `status` → `deploy` → `back_merge` (solo `release/*`) y `package` (con `PACKAGE_DIST=true`). No hace nada si el PR no se fusionó, si el origen no es `release/*`, o si se lanzó a mano fuera de `main`. |
 
 Este repositorio tiene además dos workflows propios: `lint.yml` (comprobaciones estáticas en cada PR) y `release.yml` (al fusionar a
 `main`, crea los tags y sincroniza los callers; ver [versionado](#versionado-secretos-y-variables)).
@@ -109,8 +108,8 @@ Y dos acciones compuestas en `.github/actions/`: `setup-maven` (JDK, caché de M
 | `feat(api): add bulk export` | Entrada en *Added*. Versión *minor*. |
 | `fix(parser): handle empty steps` | Entrada en *Fixed*. Versión *patch*. |
 | `feat!: drop deprecated option` | Cambio incompatible. Versión *major*. |
-| `perf`, `refactor`, `docs`, `revert` | Entrada en el changelog. Versión *patch*. |
-| `chore`, `ci`, `test`, `style`, `build` | No aparecen en el changelog ni suben la versión de un proyecto Maven (sin otros tipos, no hay PR de release). Este repositorio es distinto: ver [Versionado](#versionado-secretos-y-variables). |
+| `perf`, `refactor`, `revert` | Entrada en el changelog. Versión *patch*. |
+| `chore`, `ci`, `test`, `style`, `build`, `docs` | No aparecen en el changelog ni suben la versión de un proyecto Maven (sin otros tipos, no hay PR de release). Este repositorio es distinto: ver [Versionado](#versionado-secretos-y-variables). |
 
 Un cambio incompatible también se declara con una línea `BREAKING CHANGE: descripción` en el cuerpo del commit.
 
@@ -118,12 +117,19 @@ Un cambio incompatible también se declara con una línea `BREAKING CHANGE: desc
 línea y con el mismo formato (`feat(api): ...`). El resto de la descripción se ignora. La plantilla de PR
 (`src/pull_request_template.md`) lo recuerda; sus ejemplos no empiezan una línea con un tipo, porque se convertirían en entradas.
 
+El `!` marca un cambio incompatible con cualquier tipo, incluidos los que no suben la versión. `docs` es para la documentación del
+código del propio repositorio: en `wakamiti-docs`, el contenido de la documentación se escribe como `feat` (contenido nuevo) o `fix`
+(corrección), y `docs` queda para la documentación del código de la web.
+
 El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `## [X.Y.Z] - AAAA-MM-DD` por versión.
 
 ## Hotfix
 
-1. Crea `hotfix/<nombre>` desde `main` (o lanza *Iniciar Hotfix*, que crea `hotfix/vX.Y.(Z+1)`), haz commits `fix: ...` y push.
-2. `hotfix_pr` genera `release/vX.Y.Z` (versión *patch* si solo hay `fix`) y abre el PR a `main`.
+1. Crea `hotfix/<nombre>` desde `main` (el nombre describe la corrección, sin versión: la calcula el bot), haz commits `fix: ...` y push.
+2. `hotfix_pr` genera `release/vX.Y.Z` (versión *patch* si solo hay `fix`) y abre el PR a `main`. Ese PR sale de la rama
+   `release/vX.Y.Z`, no de `hotfix/<nombre>`: el bot es quien escribe la versión y el changelog, y lo hace en la rama
+   `release/*`, sin tocar la tuya. `hotfix/*` es solo la rama donde trabajas; un PR de `hotfix/*` a `main` no se valida
+   ni se publica.
 3. Revísalo y fusiónalo: `publish` despliega.
 4. `back_merge` intenta fusionar `main` en `develop`. Con un hotfix casi siempre hay conflicto de versión: se abre un PR
    `merge/vX.Y.Z`; resuélvelo **conservando la `SNAPSHOT` de `develop`** y fusiónalo con *merge commit*.
@@ -132,8 +138,8 @@ El changelog es [Keep a Changelog](https://keepachangelog.com): una sección `##
 
 1. **Ramas y proyecto**: `main` y `develop`; `develop` en `X.Y.Z-SNAPSHOT`; `CHANGELOG.md`, `mvnw` (Maven 3.9 o superior) y el tag de
    la última release (sin releases, la primera será la `0.1.0`).
-2. **Callers**: copia de `src/` a `.github/workflows/` `validate`, `pr_title`, `snapshot`, `release_pr`, `hotfix_pr`, `publish` e
-   `init_hotfix`, y opcionalmente `pull_request_template.md` (a `.github/`) y `CONTRIBUTING.md`. También se sincronizan con
+2. **Callers**: copia de `src/` a `.github/workflows/` `validate`, `pr_title`, `snapshot`, `release_pr`, `hotfix_pr` y `publish`,
+   y opcionalmente `pull_request_template.md` (a `.github/`) y `CONTRIBUTING.md`. También se sincronizan con
    `release.yml` de este repositorio (`.github/syncs.yml`).
 3. **Ajustes del repositorio**:
    - Permitir *squash* y *merge commit*, con "Default to pull request title and description".

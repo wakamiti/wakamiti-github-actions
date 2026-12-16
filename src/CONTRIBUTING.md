@@ -14,16 +14,8 @@ aquí; el detalle de los workflows está en
 ## Pull requests
 
 1. Crea una rama desde `develop` y abre un pull request hacia `develop`.
-2. **El título debe seguir [Conventional Commits](https://www.conventionalcommits.org)**; un check lo valida:
-
-   | Título | Efecto |
-   |---|---|
-   | `feat(api): add bulk export` | entrada en *Added*, versión minor |
-   | `fix(parser): handle empty steps` | entrada en *Fixed*, versión patch |
-   | `feat!: drop deprecated option` | cambio incompatible, versión major |
-   | `docs`, `refactor`, `perf` | entrada en el changelog, versión patch |
-   | `chore`, `ci`, `test`, `style`, `build` | no aparecen en el changelog ni suben versión |
-
+2. **El título debe seguir [Conventional Commits](https://www.conventionalcommits.org)**, con el formato
+   `tipo(alcance opcional): resumen`; un check lo valida. Qué tipo poner: [Qué título poner](#qué-título-poner).
 3. Se fusiona con **squash merge** ("Squash and merge"): los commits de tu rama se convierten en uno, cuyo mensaje es el título
    (y la descripción) del PR. Se fusionan con *merge commit* el PR de release y los PR `merge/...` que devuelven `main` a
    `develop`, no los tuyos.
@@ -37,6 +29,40 @@ aquí; el detalle de los workflows está en
 
    Las líneas que no tienen este formato se ignoran. Para un cambio incompatible, usa `!` en el título o una línea
    `BREAKING CHANGE: descripción`.
+
+## Qué título poner
+
+El título decide si hay release, qué versión sale y qué entrada aparece en el changelog. Los ejemplos de versión parten de la
+`1.2.3`.
+
+| Tipo | Cuándo usarlo | Ejemplo de título | Changelog | Versión |
+|---|---|---|---|---|
+| `feat` | Funcionalidad nueva para quien usa el proyecto | `feat(api): add bulk export` | *Added* | *minor*: `1.3.0` |
+| `fix` | Corrige algo que no funcionaba | `fix(parser): handle empty steps` | *Fixed* | *patch*: `1.2.4` |
+| `perf` | Mejora el rendimiento sin cambiar el comportamiento | `perf(core): cache the step lookup` | *Changed* | *patch*: `1.2.4` |
+| `refactor` | Reorganiza el código sin cambiar el comportamiento ni la API pública | `refactor(core): extract the step loader` | *Changed* | *patch*: `1.2.4` |
+| `revert` | Deshace un cambio anterior | `revert: remove the bulk export` | *Reverted* | *patch*: `1.2.4` |
+| `docs` | Documentación del código del repositorio (README, guías para desarrolladores) | `docs(readme): explain the launcher options` | no aparece | no genera release |
+| `chore` | Mantenimiento: dependencias, configuración | `chore(deps): bump a library` | no aparece | no genera release |
+| `ci` | Pipelines y automatización | `ci: run the lint on pull requests` | no aparece | no genera release |
+| `test` | Solo tests | `test(parser): cover the empty case` | no aparece | no genera release |
+| `style` | Formato, sin cambiar el código | `style: format the imports` | no aparece | no genera release |
+| `build` | Construcción y empaquetado | `build: update the Maven wrapper` | no aparece | no genera release |
+
+Los tipos de las seis últimas filas no suben la versión por sí solos: si entre dos releases solo hay de esos tipos, no se abre
+el PR de release, y esos cambios salen con la siguiente release que sí exista.
+
+**Casos concretos**
+
+| Situación | Cómo escribirlo | Resultado |
+|---|---|---|
+| El cambio **rompe la compatibilidad** (quien actualiza tiene que cambiar su código, su configuración o cómo lo usa) | `!` tras el tipo, sea cual sea: `feat!: drop the legacy launcher`, `refactor(api)!: remove the old Step class`, `fix!: change the default format` | *major*: `1.2.3` → `2.0.0`. La entrada sale marcada como incompatible. |
+| Lo mismo, pero el título no cabe | Una línea `BREAKING CHANGE: descripción` en el cuerpo de la descripción del PR | *major* |
+| Un refactor que no toca la API pública | `refactor(core): extract the step loader` | *patch*, sin `!` |
+| Un refactor que cambia o quita algo público | `refactor(api)!: ...` | *major* |
+| Un PR que mezcla varios cambios y no se puede dividir | El título para el principal y, en la descripción, una línea por cada entrada extra con el mismo formato (punto 4 de [Pull requests](#pull-requests)) | Cada línea es una entrada. La versión sube por la más alta. |
+| No sabes si es `feat` o `fix` | ¿Añade una capacidad que no existía? `feat`. ¿Arregla algo que no funcionaba como se esperaba? `fix` | |
+| Contenido de la documentación en `wakamiti-docs` | `feat(guide): add the section on hooks` si es contenido nuevo, `fix(guide): correct the install steps` si es una corrección. `docs` no: se reserva para la documentación del código de la web | Entra en el changelog y sube la versión |
 
 ## Qué pasa al fusionar
 
@@ -55,7 +81,8 @@ título del PR, que es de donde sale.
 ## Hotfix
 
 1. Crea `hotfix/<nombre>` desde `main`, haz los commits (`fix: ...`) y haz push.
-2. El bot genera `release/vX.Y.Z` y abre el pull request hacia `main`. Revísalo y fusiónalo.
+2. El bot genera `release/vX.Y.Z` y abre el pull request hacia `main`. Revísalo y fusiónalo (con *merge commit*). El PR sale
+   de esa rama `release/*`, no de `hotfix/<nombre>`: un PR de `hotfix/*` a `main` no se valida ni se publica.
 3. Tras publicar, se intenta fusionar `main` en `develop`. Si hay conflicto (lo normal con una versión distinta), se abre un
    pull request `merge/vX.Y.Z`: resuélvelo conservando la versión `SNAPSHOT` de `develop`.
 
