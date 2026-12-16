@@ -1,7 +1,8 @@
 #
-# Sets up the build environment shared by all Wakamiti workflows: JDK, Maven
-# dependency cache, Maven settings (GitHub Packages repository and credentials)
-# and, optionally, the JRI and Go binary caches.
+# Sets up the build environment shared by all Wakamiti workflows: the execute
+# permission of the Maven wrapper, JDK, Maven dependency cache, Maven settings
+# (GitHub Packages repository and credentials) and, optionally, the JRI and Go
+# binary caches.
 #
 # The repository must be checked out before using this action, since the Maven
 # cache key is computed from the pom files.
@@ -47,6 +48,16 @@ inputs:
 runs:
   using: composite
   steps:
+
+    # A wrapper committed from Windows has no execute permission in git, and
+    # running it fails with "Permission denied". The repository has to be checked
+    # out before, so the permission is set here for every workflow.
+    - name: Make the Maven wrapper executable
+      shell: bash
+      run: |
+        if [[ -f mvnw ]]; then
+          chmod +x mvnw
+        fi
 
     # Installs the JDK, generates ~/.m2/settings.xml with the credentials and
     # caches ~/.m2/repository (keyed on the pom files).
