@@ -184,6 +184,15 @@ run_workflow() {
   file=$WORKFLOWS_DIR/$workflow.yml
   [[ -f "$file" ]] || file=$TEST_WORKFLOWS_DIR/$workflow.yml
   [[ -f "$file" ]] || fail "workflow '$workflow' not found"
+  # act names the containers of a job after the name of the job that calls the
+  # workflow and the called workflow: two tests that run the same workflow at the
+  # same time would remove each other's containers. A copy of the caller with the
+  # test id in the names of its jobs makes them different.
+  local copy=/tmp/callers-$ID/$workflow.yml
+  mkdir -p "$(dirname "$copy")"
+  cp "$file" "$copy"
+  ID=$ID yq -i '.jobs |= with_entries(.value.name = ((.value.name // .key) + " " + strenv(ID)))' "$copy"
+  file=$copy
   step "run $workflow ($event)"
   cd "$TARGET"
   # The job containers are new for every job: a volume keeps ~/.m2 (the Maven
@@ -196,11 +205,23 @@ run_workflow() {
   local m2=(--container-options "-v act_m2_${workflow}:/root/.m2")
   [[ -n "${ACT_NO_M2_CACHE:-}" ]] && m2=()
   set +e
-  act ${ACT_VERBOSE:+-vv} "$event" -C "$TARGET" -e "$(event_file)" -W "$file" \
-    --env GIT_SERVER_URL="http://${ACTOR}:${TOKEN_ENC}@gitserver:3000" \
-    --env GITHUB_REPOSITORY="${ACTOR}/${ID}" \
-    -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" --artifact-server-port "$port" "${m2[@]}" "$@" > "$ACT_LOG" 2>&1
-  ACT_RC=$?
+  local attempt
+  for attempt in 1 2; do
+    act ${ACT_VERBOSE:+-vv} "$event" -C "$TARGET" -e "$(event_file)" -W "$file" \
+      --env GIT_SERVER_URL="http://${ACTOR}:${TOKEN_ENC}@gitserver:3000" \
+      --env GITHUB_REPOSITORY="${ACTOR}/${ID}" \
+      -s GPG_SECRET_KEY="$(cat ~/.gpgkey)" --artifact-server-port "$port" "${m2[@]}" "$@" > "$ACT_LOG" 2>&1
+    ACT_RC=$?
+    # With tests in parallel, act can fail on its own infrastructure (it resets
+    # the shared cache of an action while another run reads it, or a container is
+    # removed): these errors are not the workflow's, so the run is repeated once.
+    if [[ $ACT_RC -ne 0 && $attempt -eq 1 ]] && grep -qE 'Unable to reset to|No such container: ' "$ACT_LOG"; then
+      echo "   (act infrastructure error, repeating the run)"
+      mv "$ACT_LOG" "$ACT_LOG.1"
+      continue
+    fi
+    break
+  done
   set -e
   grep -E '(Job succeeded|Job failed|Skipping job)' "$ACT_LOG" | sed 's/^/   /' || true
 }

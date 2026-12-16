@@ -112,6 +112,9 @@ remove_act_containers() {
 workflow_of() {
   local workflow
   workflow=$(grep -m1 -oE 'run_workflow[[:space:]]+[a-z_]+[[:space:]]+[A-Za-z_]+' "$SCRIPTS/$1" | awk '{print $3}')
+  # hotfix_pr calls release_pr.yml, whose job that creates the pull request has a
+  # fixed name: the containers of both would have the same name.
+  [[ "$workflow" == hotfix_pr ]] && workflow=release_pr
   echo "${workflow:-other}"
 }
 
