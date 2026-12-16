@@ -1,0 +1,19 @@
+#!/bin/bash
+# A repository that already has the files gets no branch and no pull request.
+source /test/harness/lib.sh
+
+init_repo snapshot
+write_callers lib
+
+other_repo lib
+other_repo_commit lib .github/workflows/validate.yml "$(cat src/validate.yml)"
+other_repo_commit lib .github/workflows/publish.yml "$(cat src/publish.yml)"
+other_repo_commit lib CONTRIBUTING.md "$(cat src/CONTRIBUTING.md)"
+other_repo_commit lib .github/pull_request_template.md "$(cat src/pull_request_template.md)"
+
+event_dispatch "{\"repos\": \"$ID-lib\"}" main
+run_workflow workflow_dispatch sync_callers
+assert_act_success
+assert_log "$ID-lib is up to date"
+! other_repo_has_branch lib chore/update-callers || fail "no branch expected"
+assert_eq "$(mock_count_in "$ID-lib" POST pulls)" 0 "pull requests"

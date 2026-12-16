@@ -1,0 +1,11 @@
+# Test caller: runs the sync of the callers on demand (in production it is run
+# by hand).
+name: Sync callers (test)
+on:
+  workflow_dispatch:
+jobs:
+  caller:
+    uses: wakamiti/wakamiti-github-actions/.github/workflows/sync_callers.yml@v1
+    secrets: inherit
+    with:
+      repos: ${{ github.event.inputs.repos }}

@@ -1,0 +1,17 @@
+{
+  "priority": 10,
+  "request": {
+    "method": "GET",
+    "urlPattern": "/api/v3/repos/[^/]+/[^/]+"
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "default_branch": "main"
+    },
+    "headers": {
+      "Content-Type": "application/json",
+      "X-RateLimit-Limit": "5000"
+    }
+  }
+}

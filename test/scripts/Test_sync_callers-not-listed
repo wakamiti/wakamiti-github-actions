@@ -1,0 +1,19 @@
+#!/bin/bash
+# A repository that is not in .github/syncs.yml stops the workflow before anything
+# is pushed to it.
+source /test/harness/lib.sh
+
+init_repo snapshot
+write_callers app
+
+other_repo app
+other_repo other
+
+event_dispatch "{\"repos\": \"$ID-app, $ID-other\"}" main
+run_workflow workflow_dispatch sync_callers
+assert_act_failure
+assert_job prepare failure
+assert_job sync skipped
+assert_log "Not in .github/syncs.yml: $ID-other"
+! other_repo_has_branch app chore/update-callers || fail "nothing must be pushed to app"
+! other_repo_has_branch other chore/update-callers || fail "nothing must be pushed to other"

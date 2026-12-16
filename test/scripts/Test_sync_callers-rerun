@@ -1,0 +1,19 @@
+#!/bin/bash
+# If the pull request is already open, the branch is updated and the pull request
+# is refreshed, not duplicated.
+source /test/harness/lib.sh
+
+init_repo snapshot
+write_callers app
+
+other_repo app
+other_repo_commit app .github/workflows/validate.yml "name: Validate (old)"
+mock_open_pr 7 chore/update-callers "$ID-app"
+
+event_dispatch "{\"repos\": \"$ID-app\"}" main
+run_workflow workflow_dispatch sync_callers
+assert_act_success
+
+other_repo_has_branch app chore/update-callers || fail "the branch was not pushed"
+assert_eq "$(mock_count_in "$ID-app" POST pulls)" 0 "new pull requests"
+assert_eq "$(mock_count_in "$ID-app" PATCH pulls/7)" 1 "updates of the pull request"

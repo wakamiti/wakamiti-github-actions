@@ -1,0 +1,15 @@
+#!/bin/bash
+# "all" updates the repositories listed in .github/syncs.yml.
+source /test/harness/lib.sh
+
+init_repo snapshot
+write_callers app
+
+other_repo app
+other_repo_commit app .github/workflows/validate.yml "name: Validate (old)"
+
+event_dispatch '{"repos": "all"}' main
+run_workflow workflow_dispatch sync_callers
+assert_act_success
+other_repo_has_branch app chore/update-callers || fail "the branch was not pushed"
+assert_eq "$(mock_count_in "$ID-app" POST pulls)" 1 "pull requests"

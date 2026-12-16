@@ -1,24 +1,30 @@
+# What the Sync callers workflow copies, and to which repositories. Every entry
+# has the repositories and the files (src: file of this repository, dest: path in
+# the repository). A repository can be in several entries: it gets all their
+# files. The workflow only updates the repositories listed here.
 syncs:
   - repos:
       - wakamiti-parent
-#      - wakamiti-platform
-#      - wakamiti-runtime
       - wakamiti-commons
-#      - wakamiti-core
+      - wakamiti-runtime
+      - wakamiti-plugin-sdk
+      - wakamiti-checkstyle
     files:
       - src: src/CONTRIBUTING.md
         dest: CONTRIBUTING.md
       - src: src/pull_request_template.md
         dest: .github/pull_request_template.md
-      - src: src/publish.yml
-        dest: .github/workflows/publish.yml
-      - src: src/hotfix_pr.yml
-        dest: .github/workflows/hotfix_pr.yml
-      - src: src/release_pr.yml
-        dest: .github/workflows/release_pr.yml
+      - src: src/validate.yml
+        dest: .github/workflows/validate.yml
       - src: src/pr_title.yml
         dest: .github/workflows/pr_title.yml
       - src: src/snapshot.yml
         dest: .github/workflows/snapshot.yml
-      - src: src/validate.yml
-        dest: .github/workflows/validate.yml
+      - src: src/release_pr.yml
+        dest: .github/workflows/release_pr.yml
+      - src: src/hotfix_pr.yml
+        dest: .github/workflows/hotfix_pr.yml
+      - src: src/publish.yml
+        dest: .github/workflows/publish.yml
+#  wakamiti-docs: not a Maven project, so it does not get these callers; add an
+#  entry with the ones it needs (for example pr_title.yml and CONTRIBUTING.md).

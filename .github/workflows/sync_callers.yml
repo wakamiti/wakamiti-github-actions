@@ -1,0 +1,195 @@
+#
+# Copies the callers of src/ (and CONTRIBUTING.md and the pull request template)
+# to other repositories of the organization, with a pull request in each one.
+# It is also how a repository adopts the flow the first time. What each
+# repository gets is defined in .github/syncs.yml.
+#
+# Run it by hand (Actions > Sync callers) when the callers change (a new trigger
+# or guard) or to adopt the flow. It does not run on its own: the logic of the
+# workflows reaches the repositories through the major tag (@v1), so the callers
+# only need to change when their own content changes. Within a major version a
+# caller change has to stay compatible with the workflows of that version.
+#
+# Used by: run manually, and by the test caller of the test suite.
+#
+# Inputs: repos, the names of the repositories (of this organization) separated by
+# commas, or all for every repository of .github/syncs.yml. A repository that is
+# not in that file is rejected.
+#
+# Every repository gets its own token, limited to that repository. The pull
+# request has the branch chore/update-callers and is created against the default
+# branch of the repository; running it again updates the same branch and pull
+# request. A copied file replaces the one with the same path in the repository;
+# files that are no longer listed are not deleted.
+#
+# Needs: secrets APP_ID and APP_KEY (GitHub App installed in those repositories,
+# with Contents, Pull requests and Workflows permissions in write mode).
+#
+name: Sync callers
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: Repositories to update, separated by commas, or all
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      repos:
+        type: string
+        required: true
+
+jobs:
+
+  # Builds the list for the matrix, only with repositories of .github/syncs.yml.
+  prepare:
+    name: Repositories
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      repos: ${{ steps.list.outputs.repos }}
+    env:
+      REQUESTED: ${{ inputs.repos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List the repositories
+        id: list
+        run: |
+          known=$(yq -o=json -I=0 '[.syncs[].repos[]] | unique' .github/syncs.yml)
+          if [[ "$REQUESTED" == all ]]; then
+            repos=$known
+          else
+            repos=$(jq -cn --arg r "$REQUESTED" '$r | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))')
+            unknown=$(jq -cn --argjson k "$known" --argjson r "$repos" '$r - $k | join(", ")' | tr -d '"')
+            if [[ -n "$unknown" ]]; then
+              echo "::error::Not in .github/syncs.yml: $unknown"
+              exit 1
+            fi
+          fi
+          if [[ "$repos" == '[]' ]]; then
+            echo "::error::No repositories given."
+            exit 1
+          fi
+          echo "repos=$repos" >> "$GITHUB_OUTPUT"
+
+  sync:
+    name: Sync ${{ matrix.repo }}
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: ${{ fromJSON(needs.prepare.outputs.repos) }}
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+      ORG: ${{ github.repository_owner }}
+      REPO: ${{ matrix.repo }}
+      SOURCE_SHA: ${{ github.sha }}
+      BRANCH: chore/update-callers
+      TITLE: 'chore(ci): update the workflow callers'
+    steps:
+
+      # A token limited to the repository to update. Pushing files of
+      # .github/workflows needs the Workflows permission.
+      - name: Create app token
+        id: app
+        if: env.APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ matrix.repo }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      # The pull request goes to the default branch of the repository.
+      - name: Find the default branch
+        id: base
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.API_TOKEN }}
+        run: echo "name=$(gh api "/repos/$ORG/$REPO" --jq .default_branch)" >> "$GITHUB_OUTPUT"
+
+      # The callers to copy.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+
+      # The repository to update, on its default branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.repo }}
+          ref: ${{ steps.base.outputs.name }}
+          path: target
+          token: ${{ steps.app.outputs.token || github.token }}
+
+      # Copies the files that .github/syncs.yml lists for the repository, and
+      # commits them in the branch only if something changed.
+      - name: Copy the files
+        id: copy
+        run: |
+          files=$(cd source && yq -r '.syncs[] | select(.repos[] == strenv(REPO)) | .files[] | .src + " " + .dest' .github/syncs.yml | sort -u)
+          if [[ -z "$files" ]]; then
+            echo "::error::No files for $REPO in .github/syncs.yml"
+            exit 1
+          fi
+          cd target
+          while read -r src dest; do
+            if [[ ! -f "../source/$src" ]]; then
+              echo "::error::$src does not exist"
+              exit 1
+            fi
+            mkdir -p "$(dirname "$dest")"
+            cp "../source/$src" "$dest"
+          done <<< "$files"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "$REPO is up to date."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -b "$BRANCH"
+          git commit -q -m "$TITLE" -m "Source: ${ORG}/wakamiti-github-actions at ${SOURCE_SHA}"
+          git push --force origin "$BRANCH"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Opens the pull request, or refreshes it if it is already open.
+      - name: Create the pull request
+        if: steps.copy.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.API_TOKEN }}
+          BASE: ${{ steps.base.outputs.name }}
+        run: |
+          {
+            echo "Updates the workflow callers to the ones of ${ORG}/wakamiti-github-actions at \`${SOURCE_SHA}\`."
+            echo
+            echo "Merge it with a squash merge."
+          } > "$RUNNER_TEMP/pr-body.md"
+          existing=$(gh api "/repos/$ORG/$REPO/pulls?head=$ORG:$BRANCH&state=open" --jq '.[0].number // empty')
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "/repos/$ORG/$REPO/pulls/$existing" \
+              -f title="$TITLE" \
+              -F body=@"$RUNNER_TEMP/pr-body.md" > /dev/null
+            echo "Updated pull request #$existing"
+            exit 0
+          fi
+          gh api -X POST "/repos/$ORG/$REPO/pulls" \
+            -f base="$BASE" \
+            -f head="$BRANCH" \
+            -f title="$TITLE" \
+            -F body=@"$RUNNER_TEMP/pr-body.md" \
+            --jq '"Created pull request #\(.number)"'
